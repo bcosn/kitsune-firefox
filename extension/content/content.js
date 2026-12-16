@@ -5513,7 +5513,9 @@
     const notCss = () => unsupportedSelector(selector,
       'query accepts native CSS only, not refs or Playwright selector forms',
       'Use tab.query("#id", fields=["text"], limit=20) with CSS. For text matching, filter a scoped ' +
-      'snapshot or bounded query in Python; query does not resolve :has-text, text=/role= or snapshot refs.');
+      'snapshot or bounded query in Python; query does not resolve :has-text, text=/role=, >> chains or ' +
+      // #780: an action's `css >> nth=2` chain, passed on to a query.
+      'snapshot refs.' + (/>>\s*nth=/.test(selector) ? ' For the nth match, index the rows: tab.query(css)[n].' : ''));
     let nodes;
     try { nodes = document.querySelectorAll(selector); } catch (e) {
       return errorResult(e?.name === 'SyntaxError' ? notCss() : e);
