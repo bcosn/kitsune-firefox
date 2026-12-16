@@ -93,6 +93,24 @@ result = tab.snapshot()
 | Timeout | 30 s default, 120 s max (worker killed 2 s past deadline) |
 
 - Check remaining budget with `browser.calls_left` and `browser.seconds_left`.
+- **What a limit keeps:** everything the script printed, and its `result` variable as it was when the limit reached it. Other variables are not returned: a list that is only printed after the loop is lost with the loop. So in a loop, print as you go, or set `result` to the collection before the loop and fill it in place. One exception: a deadline that passes while the script sleeps or computes reaches no browser call, so the worker is stopped with its printed output and without `result`.
+- **Bounded batches:** A loop that checks its budget stops itself before a limit, ends `ok`, and says where the next script goes on:
+
+    ```python
+    urls = [row["href"] for row in tab.query("a.listing", ["href"], limit=200)]
+    start = 0                              # the next script starts at the "next" this one returned
+    rows = []
+    result = {"rows": rows, "next": start, "of": len(urls)}   # set first: kept if a limit comes anyway
+    for url in urls[start:]:
+        if browser.calls_left < 2 or browser.seconds_left < 5:   # one page costs two calls
+            break
+        tab.navigate(url)
+        rows.append(tab.text()[:300])
+        result["next"] += 1
+    ```
+
+    Fifty pages at two calls each is a script's whole 100 calls, and a slow site reaches the 30 s default deadline sooner: pass `timeout` (up to 120) for a longer batch, and keep what each row returns small, since `output` and `result` share 16,000 bytes.
+
 - Hitting the 101st call or the deadline raises `ScriptLimit` (`script_operation_limit` or `script_timeout`) without sending the call. Because `ScriptLimit` inherits from `BaseException`, `except Exception` / `except KitsuneError` won't swallow it, while `finally` and `except ScriptLimit` still run so you can print partial progress.
 - An in-flight call interrupted by the deadline is marked `unknown` in `operations` (the bridge may still complete it—read the page before retrying writes).
 

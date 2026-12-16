@@ -420,6 +420,47 @@ class RealBrowserScriptTests(harness.RealBrowserTestCase):
             self.assertLess(len(json.dumps(payload["operations"])), 500)
         self.run_scenario(run)
 
+    def test_a_loop_in_bounded_batches_reads_more_pages_than_one_script_may_and_a_deadline_keeps_its_result(self):
+        # #782: the loop of docs/python-api.md, "Bounded batches". 60 pages at two calls each are more
+        # than one script's 100 calls: the first script stops itself at 50 and the second goes on.
+        batch = ("urls = [{origin!r} + '/page%d' % n for n in range(60)]\n"
+                 "start = {start}\n"
+                 "rows = []\n"
+                 "result = {{'rows': rows, 'next': start, 'of': len(urls)}}\n"
+                 "for url in urls[start:]:\n"
+                 "    if browser.calls_left < 2 or browser.seconds_left < 5:\n"
+                 "        break\n"
+                 "    tab.navigate(url)\n"
+                 "    rows.append(tab.info()['title'])\n"
+                 "    result['next'] += 1\n")
+
+        async def run(session, tab_id):
+            async def script(code, timeout):
+                reply = await session.call_tool("browser_run_python", {
+                    "code": f"tab = browser.tab({tab_id})\n" + code, "timeout": timeout})
+                return reply.isError, json.loads(reply.content[0].text)
+
+            failed, first = await script(batch.format(origin=self.nav.origin, start=0), 120)
+            self.assertFalse(failed, first)
+            self.assertEqual((first["result"]["next"], first["result"]["of"]), (50, 60))
+            self.assertEqual(first["result"]["rows"], [f"Page{n}" for n in range(50)])
+            self.assertEqual(first["operations"]["count"], 100)
+            failed, second = await script(batch.format(origin=self.nav.origin, start=first["result"]["next"]), 120)
+            self.assertFalse(failed, second)
+            self.assertEqual(second["result"], {"rows": [f"Page{n}" for n in range(50, 60)], "next": 60, "of": 60})
+
+            # A deadline that comes anyway, during a slow page: the script ends as a timeout with the
+            # result it had set, so the page it read is not lost and "next" says where to go on.
+            slow = batch.replace("'/page%d' % n for n in range(60)", "path for path in ('/page0', '/slow', '/page2')")
+            slow = slow.replace("browser.seconds_left < 5", "browser.seconds_left < 1")
+            failed, cut = await script(slow.format(origin=self.nav.origin, start=0), 3)
+            self.assertTrue(failed, cut)
+            self.assertEqual(cut["code"], "script_timeout", cut)
+            self.assertEqual(cut["result"], {"rows": ["Page0"], "next": 1, "of": 3})
+            self.assertEqual([entry["status"] for entry in cut["operations"]], ["ok", "ok", "unknown"])
+            self.assertIn("print or set result as you go", cut["hint"])
+        asyncio.run(asyncio.wait_for(self.scenario(run), 240))  # 110 navigations: over run_scenario's minute when loaded
+
     def test_a_dismissed_confirm_is_reported_and_accepted_from_a_script(self):
         async def run(session, tab_id):
             async def python(code):

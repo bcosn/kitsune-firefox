@@ -1254,6 +1254,69 @@ class ScriptRunnerTests(unittest.IsolatedAsyncioTestCase):
         self.assertEqual(mixed["code"], "script_timeout", mixed)
         self.assertNotIn("as you go", mixed["hint"], "a direct write keeps the general hint")
 
+    async def test_a_loop_that_checks_its_budget_ends_before_a_limit_with_what_it_collected(self):
+        # #782: the loop of docs/python-api.md. It stops itself, so the script ends ok with its rows
+        # and where the next script goes on; no call is refused and nothing is lost.
+        loop = ("urls = ['/p%d' % n for n in range(10)]\n"
+                "start = 0\n"
+                "rows = []\n"
+                "result = {{'rows': rows, 'next': start, 'of': len(urls)}}\n"
+                "for url in urls[start:]:\n"
+                "    if browser.calls_left < 2 or browser.seconds_left < {reserve}:\n"
+                "        break\n"
+                "    tab.navigate(url)\n"
+                "    rows.append(tab.text()){pause}\n"
+                "    result['next'] += 1")
+        client = Client({"/api/page-text": {"text": "page"}})
+        with patch.object(script_runner, "OPERATION_LIMIT", 7):
+            calls = await script_runner.run_python(loop.format(reserve=5, pause=""), client, tab_id=7)
+        self.assertTrue(calls.get("ok"), calls)
+        self.assertEqual(calls["result"], {"rows": ["page"] * 3, "next": 3, "of": 10})
+        self.assertEqual(len(client.calls), 6, "the seventh call would leave a page navigated to and not read")
+        client = Client({"/api/page-text": {"text": "page"}})
+        seconds = await script_runner.run_python(loop.format(reserve=5, pause="; time.sleep(0.5)"), client,
+                                                 timeout=8, tab_id=7)
+        self.assertTrue(seconds.get("ok"), seconds)
+        self.assertEqual(seconds["result"]["of"], 10)
+        self.assertEqual(seconds["result"]["next"], len(seconds["result"]["rows"]))
+        self.assertTrue(0 < seconds["result"]["next"] < 10, seconds)
+
+    async def test_what_a_limit_keeps_is_the_output_and_the_result_not_other_variables(self):
+        # #782: what docs/python-api.md says is recoverable, at both limits.
+        collect = ("rows = []\n{keep}"
+                   "for page in range(10):\n"
+                   "    rows.append(tab.text()){progress}\n"
+                   "print('done', rows)")
+        for limit, run in (("script_operation_limit", {}), ("script_timeout", {"timeout": 2})):
+            pause = "; time.sleep(0.3)" if limit == "script_timeout" else ""
+            with self.subTest(limit=limit), patch.object(script_runner, "OPERATION_LIMIT",
+                                                         3 if limit == "script_operation_limit" else 100):
+                def script(**parts):
+                    return script_runner.run_python(collect.format(**parts), Client({"/api/page-text": {"text": "p"}}),
+                                                    tab_id=7, **run)
+                # Only printed after the loop: the rows are lost, and the hint says what to do.
+                lost = await script(keep="", progress=pause)
+                self.assertEqual((lost["code"], lost["output"]), (limit, ""), lost)
+                self.assertNotIn("result", lost)
+                self.assertIn("print or set result as you go", lost["hint"])
+                self.assertIn("browser.calls_left and browser.seconds_left", lost["hint"])
+                # Printed as it goes: every row read is in the output.
+                printed = await script(keep="", progress="; print(page)" + pause)
+                self.assertEqual(printed["code"], limit, printed)
+                self.assertTrue(printed["output"].startswith("0\n1\n"), printed)
+                self.assertNotIn("done", printed["output"])
+                # result set before the loop to the list the loop fills: the rows read are returned.
+                kept = await script(keep="result = rows\n", progress=pause)
+                self.assertEqual(kept["code"], limit, kept)
+                self.assertTrue(kept["result"] and set(kept["result"]) == {"p"}, kept)
+                self.assertEqual(kept["output"], "")
+        # A deadline that passes while the script sleeps or computes reaches no browser call: the
+        # worker is stopped, with what it printed and without its result.
+        asleep = await script_runner.run_python(
+            "result = ['kept?']\nprint('printed')\ntime.sleep(30)", Client(), timeout=0.3, tab_id=7)
+        self.assertEqual((asleep["code"], asleep["output"]), ("script_timeout", "printed\n"), asleep)
+        self.assertNotIn("result", asleep)
+
     async def test_a_limit_after_a_write_keeps_the_replay_warning(self):
         with patch.object(script_runner, "OPERATION_LIMIT", 1):
             result = await script_runner.run_python("tab.click('#a')\ntab.click('#b')", Client(), tab_id=7)
