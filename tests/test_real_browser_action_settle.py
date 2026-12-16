@@ -84,6 +84,28 @@ done.ondrop = event => { event.preventDefault(); setTimeout(() => {
   document.getElementById('moved').textContent = 'Task A moved to Done';
 }, 250); };
 </script>""",
+    # #781: an order the page acknowledges at once and confirms after the settle wait has ended.
+    "/order": """<!doctype html><meta charset="utf-8"><title>order</title><button>Place order</button>
+<p id=state role=status></p><script>
+document.querySelector('button').onclick = () => {
+  setTimeout(() => { document.getElementById('state').textContent = 'Order received'; }, 250);
+  setTimeout(() => { document.getElementById('state').textContent = 'Order placed'; }, 3000);
+};
+</script>""",
+    # #781: a virtualized list: of 40 rows only those in view are in the page, rendered a moment
+    # after a scroll.
+    "/virtual": """<!doctype html><meta charset="utf-8"><title>virtual</title>
+<div id=list style="height: 300px; overflow: auto"><ul style="position: relative; height: 1200px; margin: 0; padding: 0"></ul></div>
+<script>
+const box = document.getElementById('list'), rows = box.firstElementChild;
+const render = () => {
+  const first = Math.floor(box.scrollTop / 30);
+  rows.innerHTML = Array.from({ length: Math.min(12, 40 - first) }, (_, i) =>
+    `<li style="position: absolute; top: ${(first + i) * 30}px; height: 30px; list-style: none">Item ${first + i + 1}.</li>`).join('');
+};
+render();
+box.addEventListener('scroll', () => setTimeout(render, 200));
+</script>""",
     # #774: a list that adds rows a moment after it is scrolled to its end.
     "/feed": """<!doctype html><meta charset="utf-8"><title>feed</title>
 <ul id=items style="margin: 0; padding: 0"><li style="height: 3000px">Row 1</li></ul><script>
@@ -281,6 +303,53 @@ class RealBrowserActionSettleTests(harness.RealBrowserTestCase):
         scrolled = run(feed, "r = tab.scroll('bottom'); result = ['snapshot' in r, r['ok']]")
         self.assertEqual(scrolled.get("result"), [False, True], scrolled)
         self.assertNotIn("result", run(feed, "tab.scroll('top')"))
+
+    # -- #781: what docs/python-api.md says about settling, as a script runs it ----------------
+
+    def test_a_script_reads_the_first_reaction_in_the_result_and_waits_for_a_later_one(self):
+        tab = self.open_tab(f"{self.site.origin}/order")
+        code = ("start = time.monotonic()\n"
+                "r = tab.click('text=Place order')\n"
+                "first = ['Order received' in r['snapshot'], 'Order placed' in r['snapshot']]\n"
+                "if 'Order placed' not in r['snapshot']:\n"
+                "    waited = tab.wait_for(text='Order placed', timeout=10000)['ok']\n"
+                "result = [first, waited, time.monotonic() - start]")
+        ran = asyncio.run(script_runner.run_python(code, _SuiteBridge(self.call), tab_id=tab))
+        self.assertTrue(ran.get("ok"), ran)
+        first, waited, total = ran["result"]
+        # The click waited for the page's first reaction, which no sleep was needed to read, and
+        # not for the one that came after its settle wait;
+        self.assertEqual(first, [True, False])
+        # that one is what the wait is for, and it returns when the text is there, not at its timeout.
+        self.assertIs(waited, True)
+        self.assertGreater(total, 2.9)
+        self.assertLess(total, 8)
+        self.assertNotIn("sleep", code)
+
+    def test_a_script_reads_a_virtualized_list_by_scrolling_and_waiting_for_its_rows_to_change(self):
+        tab = self.open_tab(f"{self.site.origin}/virtual")
+        # The loop of docs/python-api.md, "Virtualized lists".
+        code = ("at_first = 'Item 40.' in tab.text()\n"
+                "seen = []\n"
+                "while True:\n"
+                "    rows = [row['text'] for row in tab.query('#list li', ['text'])]\n"
+                "    seen += [row for row in rows if row not in seen]\n"
+                "    r = tab.scroll('down', 300, target='#list')\n"
+                "    try:\n"
+                "        tab.wait_for(text_gone=rows[0], timeout=3000)\n"
+                "    except TimedOut:\n"
+                "        break\n"
+                "result = [at_first, 'snapshot' in r, len(seen), seen[0], seen[-1]]")
+        ran = asyncio.run(script_runner.run_python(code, _SuiteBridge(self.call), tab_id=tab))
+        self.assertTrue(ran.get("ok"), ran)
+        # Rows out of view are not in the page; a scroll returns no snapshot and does not wait, so
+        # the script waits for the first row it read to go, and reads the rows that replaced it.
+        # At the end of the list nothing changes, and the wait's TimedOut ends the loop.
+        self.assertEqual(ran["result"], [False, False, 40, "Item 1.", "Item 40."])
+        self.assertEqual(ran["operations"]["by_route"]["/api/wait-for-text"], 4)
+        self.assertEqual([(entry["route"], entry["status"]) for entry in ran["operations"]["notable"]],
+                         [("/api/wait-for-text", "failed")])
+        self.assertNotIn("sleep", code)
 
 
 if __name__ == "__main__":

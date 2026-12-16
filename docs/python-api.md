@@ -299,6 +299,57 @@ first). `click` and `hover` treat duplicate links pointing to the same URL—or 
 - `fill` replaces the entire value; `type` appends (or inserts at the caret in contenteditable). For caret-sensitive edits in native inputs, use `press` with a character.
 - `press(target=...)` dispatches to that element without focusing it; omit `target` to send to the currently focused element. Inspect `effect` and `prevented`—and read the page—rather than relying on `ok` alone.
 
+### Settling: read the result, wait for a condition, sleep last
+
+An action does not return at dispatch. `click`, `double_click`, `hover`, `drag`, `press`, `type`,
+`fill`, `select_option` and `check` wait for the page to settle, then return what changed in
+`r["snapshot"]`:
+
+- at least 400 ms after the action in a visible tab and 1.1 s in a hidden one, where Firefox slows
+  page timers (a plain field write in a visible tab has no minimum);
+- then until the page has made no DOM change for 150 ms and the requests the action started are done;
+- for at most 1.5 s, or 4 s while such requests are pending.
+
+`navigate` and a navigating `submit_form` wait for the new document and return its snapshot.
+`scroll` and `fill_form` return at once, without a snapshot
+([Post-action snapshots](api-reference.md#post-action-snapshots)).
+
+So the page's first reaction needs no `time.sleep`: it is in the result. Settling does not mean
+that the app has finished, though. Check the result, then wait for a condition for what comes later:
+
+```python
+r = tab.click("text=Place order")
+if "Order placed" not in r["snapshot"]:               # the first reaction is here already
+    tab.wait_for(text="Order placed", timeout=10000)   # a later one: returns when it is there
+```
+
+- **Delayed rendering:** A confirmation after a slow request, a debounced search, a job the server
+  finishes seconds later or a page that polls can change the page after the settle wait has ended.
+  Wait for what you expect: `wait_for(text=...)`, `text_gone="Loading"`, `target=`, `url=` for a
+  redirect, or `content=True` for a page that is still rendering. A wait returns as soon as its
+  condition holds, so a generous `timeout` costs nothing on a quick page, and its `TimedOut` is
+  catchable.
+- **Virtualized lists:** A long list or grid keeps only the rows in view in the page, so
+  `tab.text()` and `tab.query()` read those and no others. Scroll its container, then wait for the
+  rows to change before reading again, since a scroll does not wait:
+
+    ```python
+    seen = []
+    while True:
+        rows = [row["text"] for row in tab.query("#list li", ["text"])]
+        seen += [row for row in rows if row not in seen]
+        tab.scroll("down", 300, target="#list")
+        try:
+            tab.wait_for(text_gone=rows[0], timeout=3000)   # the first row read has scrolled away
+        except TimedOut:                                    # nothing changed: the end of the list
+            break
+    ```
+
+- **When a sleep is right:** When nothing on the page says that the work is done (an animation that
+  has to finish, a debounce with no visible state, a site's rate limit), `time.sleep` is the tool.
+  Keep it short and say why in a comment. A sleep after every action spends the script's deadline
+  on waiting the actions have already done.
+
 ## Waiting
 
 `tab.wait_for(...)` waits up to `timeout` ms (default `10000`) for one condition, raising `TimedOut`

@@ -990,6 +990,11 @@ class Tab:
         pressed that long, for long-press controls. A click, like any action, that leaves the page
         looking like it is still rendering has rendering in its result and warns as navigate does.
 
+        The click returns once the page has reacted (at least 0.4 s in a visible tab and 1.1 s in a
+        hidden one, at most 1.5 s, or 4 s while requests it started are pending), with what changed in
+        the result's snapshot: no sleep is needed to read that. For what comes later, wait for it:
+        tab.wait_for(text=..., timeout=10000).
+
         In a browser_run_python script a failed click, like any failed action, stops the script even
         if it catches. Where the target may be missing (a last page's Next link), check it first with
         a wait, which a script can catch: try: tab.wait_for(target=..., timeout=500), then
