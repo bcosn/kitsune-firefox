@@ -71,6 +71,7 @@ result = tab.snapshot()
     ```
 
     `preview=True` downscales captures over ~950,000 base64 characters to JPEG (matching `browser_take_screenshot`), avoiding oversized client payloads.
+
 - **Automatic last-action snapshot:** If a script prints nothing and leaves `result` unassigned (`result = None` counts as assigned), Kitsune automatically returns the post-action snapshot of its last successful action (`click`, `double_click`, `drag`, `type`, `fill`, `select_option`, `check`, `press`, `hover`, `navigate`, or a navigating `submit_form`):
   `{"last_action": "/api/click", "snapshot": "…", "snapshot_delta": true}` along with its [post-action metadata](api-reference.md#post-action-snapshots). Nothing is auto-returned after reads, waits, non-navigating submits, pending navigations, or `KITSUNE_POST_ACTION_SNAPSHOT=full`.
 - **Keeping output bounded:** Filter long pages in Python before returning:
