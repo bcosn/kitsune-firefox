@@ -71,7 +71,10 @@ class _PageInfo(dict):
 
     def __missing__(self, key):
         where = "; the tab's id is tab.id" if key in ("id", "tabId", "tab_id") else ""
-        raise KeyError(f"tab.info() has no {key!r}{where}. It describes the page: {', '.join(sorted(self))}")
+        # Only keys that read as names: the page can add keys of its own to the reply, and what it
+        # chose to call them does not belong in an error Kitsune words.
+        has = ", ".join(sorted(name for name in self if isinstance(name, str) and name.isidentifier()))
+        raise KeyError(f"tab.info() has no {key!r}{where}. It describes the page: {has}")
 
 
 def _target(target, name: str = "target", note: str = "") -> str:

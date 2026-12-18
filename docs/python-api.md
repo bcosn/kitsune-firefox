@@ -234,7 +234,7 @@ Also available: `browser.windows` (`list()`, `create(url=None, incognito=False)`
 | --- | --- | --- | --- | --- |
 | Actions (`click`, `fill`, …) | Yes | Yes | Yes | Strict: refuses ambiguous matches |
 | `snapshot(target)` | Yes | Yes | Yes | First match |
-| `query(selector)` | Yes | No | No | Current document only; for an action's `css >> nth=2`, index the rows: `tab.query(css)[2]` |
+| `query(selector)` | Yes | No | No | Current document only; for an action's `css >> nth=2`, index the rows: `tab.query(css, limit=500)[2]` (a query lists 50 rows unless told, and at most 500) |
 | `wait_for(target=)` | Yes | Yes | Yes | CSS/refs: first visible match; Playwright-style: strict unless `first=True` |
 
 `tab.find(query)` does not take `text`/`regex` arguments like `browser_find`. Filter a scoped read

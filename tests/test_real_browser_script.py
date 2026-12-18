@@ -714,7 +714,8 @@ class RealBrowserScriptTests(harness.RealBrowserTestCase):
                                   "    result = [error.code, error.hint]")
             self.assertEqual(caught["result"][0], "unsupported_selector", caught)
             self.assertIn(">> chains", caught["result"][1])
-            self.assertTrue(caught["result"][1].endswith("For the nth match, index the rows: tab.query(css)[n]."), caught)
+            self.assertTrue(caught["result"][1].endswith("For the nth match, index the rows: tab.query(css, limit=500)[n]."),
+                            caught)
             # What each message says to write instead works.
             fixed = await script(
                 "x, y, width, height = tab.query('a', ['bounds'])[0]['bounds']\n"
