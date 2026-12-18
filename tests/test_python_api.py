@@ -303,51 +303,65 @@ class TabRequestTests(BridgeTestCase):
             warnings.simplefilter("error")
             self.assertEqual(self.tab.query("a"), [])
 
-    def test_a_code_editor_reads_as_its_lines_and_its_reads_warn_of_what_is_left_out(self):
+    def test_an_editor_reads_as_its_lines_with_their_numbers_and_a_query_of_its_lines_warns(self):
         # #777: a virtualized editor holds part of its file; a query trims its lines.
         text = "def area(w, h):\n    return w * h\n"
-        partial = {"lines": 3, "partial": True, "above": 40, "below": 77}
+        # As CodeMirror leaves the page: the cursor's line 1, then the lines in view.
+        partial = {"lines": 3, "partial": True, "above": 0, "below": 77, "runs": [[1, 1], [41, 2]]}
         self.reply("/api/markdown", {"markdown": text, "length": len(text), "editor": partial})
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
             read = self.tab.editor(".cm-content")
-        self.assertEqual(read, {"lines": ["def area(w, h):", "    return w * h", ""], "partial": True, "above": 40, "below": 77})
+        self.assertEqual(read, {"lines": ["def area(w, h):", "    return w * h", ""], "numbers": [1, 41, 42],
+                                "partial": True, "above": 0, "below": 77, "estimated": False})
         self.assertEqual(caught, [], "the dict says it; no warning")
-        self.assertEqual(self.bridge.last.body, {"tabId": 7, "selector": ".cm-content"})
-        with self.assertWarnsRegex(UserWarning, r"^This editor holds 3 lines of its file in the page and leaves out the "
-                                                r"rest \(about 40 above, about 77 below\)\. tab\.editor\(target\) returns "
-                                                r"these lines with where they start; read it until above and below are 0 "
-                                                r"before replacing the text$"):
-            self.assertEqual(self.tab.markdown(".cm-content"), text)
-        # An editor that holds its whole text, an empty one, and lines left out among the others.
-        self.reply("/api/markdown", {"markdown": "a\n  b", "length": 5, "editor": {"lines": 2}})
+        # The request for lines is what makes the read one: Markdown asks for none, and warns of nothing.
+        self.assertEqual(self.bridge.last.body, {"tabId": 7, "selector": ".cm-content", "lines": True})
+        self.reply("/api/markdown", {"markdown": "a b", "length": 3})
         with warnings.catch_warnings(record=True) as caught:
             warnings.simplefilter("always")
-            self.assertEqual(self.tab.editor("e5"), {"lines": ["a", "  b"], "partial": False, "above": 0, "below": 0})
-            self.assertEqual(self.tab.markdown("e5"), "a\n  b")
-        self.assertEqual(caught, [])
-        self.assertEqual(self.bridge.last.body, {"tabId": 7, "ref": "e5"})
+            self.assertEqual(self.tab.markdown(".cm-content"), "a b")
+        self.assertEqual((caught, self.bridge.last.body), ([], {"tabId": 7, "selector": ".cm-content"}))
+        # An editor that holds its whole text, and an empty one.
+        self.reply("/api/markdown", {"markdown": "a\n  b", "length": 5, "editor": {"lines": 2}})
+        self.assertEqual(self.tab.editor("e5"), {"lines": ["a", "  b"], "numbers": [1, 2], "partial": False, "above": 0,
+                                                "below": 0, "estimated": False})
+        self.assertEqual(self.bridge.last.body, {"tabId": 7, "selector": "", "ref": "e5", "lines": True})
         self.reply("/api/markdown", {"markdown": "", "length": 0, "editor": {"lines": 0}})
-        self.assertEqual(self.tab.editor("e5")["lines"], [])
-        self.reply("/api/markdown", {"markdown": "a\nb", "length": 3,
-                                     "editor": {"lines": 2, "partial": True, "above": 0, "below": 0, "between": 9}})
-        self.assertEqual(self.tab.editor("e5"), {"lines": ["a", "b"], "partial": True, "above": 0, "below": 0, "between": 9})
-        # What is not a code editor has no lines to give.
+        self.assertEqual((self.tab.editor("e5")["lines"], self.tab.editor("e5")["numbers"]), ([], []))
+        # Numbers that may be wrong are said to be: lines that wrap, a fold, an editor not displayed.
+        self.reply("/api/markdown", {"markdown": "a\nb", "length": 3, "editor": {
+            "lines": 2, "partial": True, "above": 9, "below": 0, "runs": [[10, 2]], "estimated": True}})
+        self.assertEqual(self.tab.editor("e5"), {"lines": ["a", "b"], "numbers": [10, 11], "partial": True, "above": 9,
+                                                "below": 0, "estimated": True})
+        self.reply("/api/markdown", {"markdown": "a\nb", "length": 3, "editor": {"lines": 2, "estimated": True, "replaced": 1}})
+        self.assertEqual(self.tab.editor("e5"), {"lines": ["a", "b"], "numbers": [1, 2], "partial": False, "above": 0,
+                                                "below": 0, "estimated": True, "replaced": 1})
+        self.reply("/api/markdown", {"markdown": "a\nb", "length": 3, "editor": {"lines": 2, "partial": True, "estimated": True}})
+        self.assertEqual(self.tab.editor("e5"), {"lines": ["a", "b"], "numbers": None, "partial": True, "above": 0,
+                                                "below": 0, "estimated": True})
+        # What is no such editor has no lines to give.
         self.reply("/api/markdown", {"markdown": "# Title", "length": 7})
-        with self.assertRaisesRegex(ValueError, r"^'main' is not a code editor \(an editable element with preformatted "
-                                                r"text\); read it with tab\.markdown\(target\) or "):
+        with self.assertRaisesRegex(ValueError, r"^'main' is no editor with preformatted text \(such as CodeMirror's "
+                                                r"\.cm-content\) and holds none, or its text is masked; read it with "
+                                                r"tab\.markdown\(target\) or "):
             self.tab.editor("main")
-        # Rows of a query that are an editor's lines.
+        # Rows of a query that are an editor's lines, by what they lose.
         rows = {"items": [{"tag": "div", "text": "return w * h"}], "count": 1, "total": 1, "truncated": False}
-        for editor, said in ((partial, ". This editor holds 3 lines of its file in the page and leaves out the rest "
-                                       "(about 40 above, about 77 below)."), ({"lines": 12}, "")):
+        holds = "the editor holds 3 lines of its file in the page and has not mounted about 117 others"
+        mounted = {"lines": 3, "partial": True, "above": 0, "below": 77, "runs": [[1, 1], [42, 2]]}  # 1, 42, 43 of 120
+        for editor, lost in (({"lines": 12, "trimmed": True}, "the text field trimmed their indentation"),
+                             (mounted, holds),
+                             ({**mounted, "trimmed": True}, f"the text field trimmed their indentation, and {holds}"),
+                             ({"lines": 3, "partial": True, "estimated": True},
+                              "the editor holds 3 lines of its file in the page and has not mounted the rest")):
             self.reply("/api/query", {**rows, "editor": editor})
             with warnings.catch_warnings(record=True) as caught:
                 warnings.simplefilter("always")
                 self.tab.query(".cm-line", ["text"])
             self.assertEqual([str(w.message) for w in caught],
-                             ["These rows are lines of a code editor, and the text field trims each: "
-                              "tab.editor(target) reads the editor's lines as they are" + said])
+                             [f"These rows are lines of an editor: {lost}. tab.editor(target) reads its lines as they "
+                              "are, with the number of each in the file"])
 
     def test_query_warns_when_a_field_was_clipped(self):
         # #613: a clipped text field read like the element's whole text.
