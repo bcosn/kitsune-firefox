@@ -1349,6 +1349,44 @@ class ScriptRunnerTests(unittest.IsolatedAsyncioTestCase):
             await asyncio.sleep(0.05)
         self.assertEqual(records[0]["operations"][0]["status"], "failed")
 
+    async def test_a_cancelled_script_does_not_call_a_write_failed_or_in_flight_when_it_cannot_know(self):
+        # #775, from the review of #794. A script cancelled just before its own deadline: the wait
+        # for the write in flight ends at that deadline, which is not the bridge's answer.
+        release = threading.Event()
+
+        class TimedOut(Client):
+            def request(self, method, route, **kwargs):
+                self.calls.append((method, route, kwargs))
+                release.wait(5)
+                return {"error": "timed out", "code": "timeout", "retryable": False}  # as BridgeClient.request does
+
+        async def cancelled(code, client, **kwargs):
+            records = []
+            task = asyncio.create_task(script_runner.run_python(code, client, tab_id=7, on_abandon=records.append, **kwargs))
+            for _ in range(100):
+                if client.calls:
+                    break
+                await asyncio.sleep(0.05)
+            await asyncio.sleep(0.2)
+            task.cancel()
+            with self.assertRaises(asyncio.CancelledError):
+                await task
+            release.set()
+            await asyncio.sleep(0.3)
+            return records[0]["operations"]
+
+        self.assertEqual([entry["status"] for entry in await cancelled("tab.click('#save')", TimedOut())], ["unknown"])
+
+        # A call the bridge refused until the user allows its tool, cancelled while the user is
+        # asked: it was not sent again, so it is not in flight.
+        async def approve(tool):
+            await asyncio.sleep(30)
+
+        refused = Client({"/api/click": {"error": "browser_click needs your approval", "code": "needs_user",
+                                        "state": {"detail": "tool_approval", "tool": "browser_click"}}})
+        sent = await cancelled("tab.click('#save')", refused, approve=approve)
+        self.assertEqual(([entry["status"] for entry in sent], len(refused.calls)), (["failed"], 1))
+
     async def test_a_script_reads_the_previous_scripts_reply(self):
         # #775: for a reply that never arrived at a client that stopped waiting.
         first = await script_runner.run_python("result = browser.last_script", Client())

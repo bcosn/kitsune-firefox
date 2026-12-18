@@ -124,11 +124,13 @@ class _ScriptBrowser(Browser):
 
     @property
     def last_script(self) -> dict | None:
-        """The reply of this session's previous script, as the client was sent it, with seconds_ago;
-        None when there was none (#775). For a call whose reply never arrived, because the MCP
-        client stopped waiting: a script it cancelled has code client_cancelled and the
-        operations it had sent, one it did not cancel ran to its end. Read it and the page before
-        repeating a write; do not replay that script."""
+        """The reply of this session's script that ended last, as the client was sent it, with
+        seconds_ago; None when there was none (#775). For a call whose reply never arrived, because
+        the MCP client stopped waiting. A script it cancelled has code client_cancelled and the
+        operations it had sent. One it did not cancel runs to its end: while it runs this is
+        {code: script_running}, as it was when this script started, and once it has ended a new
+        script reads its reply here, before that of any script run meanwhile. Read it and the
+        page before repeating a write; do not replay that script."""
         return self._last_script
 
     @property

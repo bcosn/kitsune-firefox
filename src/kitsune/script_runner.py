@@ -299,7 +299,7 @@ async def run_python(code, client, *, timeout=30, tab_id=None, approve=None, ren
     operation is sent, and on_abandon gets {operations, output}: the live list of what was sent
     and the output so far. The operation in flight is unknown there until the bridge answers it,
     which nothing waits for; its entry then becomes ok or failed. last_script is what the
-    script's browser.last_script returns: the reply of the session's previous script.
+    script's browser.last_script returns: what the session's script before this one came to.
     """
     if not isinstance(code, str) or not code.strip() or len(code.encode("utf-8")) > CODE_LIMIT:
         return {"error": f"code must be non-empty Python, at most {CODE_LIMIT} UTF-8 bytes",
@@ -324,7 +324,10 @@ async def run_python(code, client, *, timeout=30, tab_id=None, approve=None, ren
     def request(entry, method, route, body, seconds):
         reply = client.request(method, route, start_bridge=False, timeout=seconds,
                                **({"json": body} if method == "POST" else {}))
-        if abandoned.is_set() and entry["status"] == "unknown":
+        # The bridge's answer, that is: when the wait for it timed out the bridge may still run the
+        # call, and it stays unknown, as it does for a script that is not cancelled.
+        if abandoned.is_set() and entry["status"] == "unknown" and not (
+                isinstance(reply, dict) and reply.get("code") == "timeout"):
             entry["status"] = "failed" if failed(reply) else "ok"
         return reply
     target_miss = False  # a call the script cannot catch stopped it for want of one target (#776)
@@ -447,7 +450,11 @@ async def run_python(code, client, *, timeout=30, tab_id=None, approve=None, ren
                                 and state.get("detail") == "tool_approval" and "decision" not in state):
                             break
                         asked = time.monotonic()
+                        # #775: refused and not sent again until the user allows it, so a call
+                        # cancelled while the user is asked is not one in flight.
+                        entry["status"] = "failed"
                         allowed = await approve(state.get("tool"))
+                        entry["status"] = "unknown"
                         deadline += time.monotonic() - asked
                         if allowed is not True:
                             reply = allowed if isinstance(allowed, dict) else reply
