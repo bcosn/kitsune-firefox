@@ -118,6 +118,13 @@ def _cut(result: dict, what: str, instead: str = "read a part of the page with a
     return result
 
 
+def _editor_coverage(read: dict) -> str:
+    """What a code editor's read says of a file it holds only part of (#777)."""
+    parts = [f"about {read[key]} {key}" for key in ("above", "below", "between") if read.get(key)]
+    return (f"This editor holds {read['lines']} lines of its file in the page and leaves out the rest "
+            f"({', '.join(parts) or 'an unknown number'}).")
+
+
 def _rendering_warning(result: dict) -> str | None:
     """The warning for a page that a read found still rendering after a navigate, new tab or action (#631, #683)."""
     if not result.get("rendering"):
@@ -759,6 +766,12 @@ class Tab:
         result = self._read("/api/query", body)
         if not result["items"] and result.get("hint"):
             warnings.warn(f"Query matched no elements: {result['hint']}", stacklevel=2)
+        if result.get("editor"):
+            # #777: rows that are a code editor's lines lose their indentation to the text field.
+            read = result["editor"]
+            warnings.warn("These rows are lines of a code editor, and the text field trims each: "
+                          "tab.editor(target) reads the editor's lines as they are"
+                          + (f". {_editor_coverage(read)}" if read.get("partial") else ""), stacklevel=2)
         # #633: an explicit limit below the ceiling chose its rows; the advice is noise there.
         if result.get("truncated") and (limit is None or result.get("count", 0) >= _QUERY_MAX_LIMIT):
             warnings.warn("Query results were truncated; narrow the selector or increase limit",
@@ -785,8 +798,38 @@ class Tab:
         return _cut(self._read("/api/html", _action_target(target)), "HTML")["html"]
 
     def markdown(self, target: str | None = None) -> str:
-        """The page, or target's subtree, as Markdown; an input or textarea target reads as its exact value."""
-        return _cut(self._read("/api/markdown", _scope(target)), "Markdown")["markdown"]
+        """The page, or target's subtree, as Markdown; an input or textarea target reads as its exact value.
+        A code editor target (see editor) reads as its exact lines, and warns when the editor holds
+        only part of its file."""
+        result = _cut(self._read("/api/markdown", _scope(target)), "Markdown")
+        if (result.get("editor") or {}).get("partial"):
+            warnings.warn(f"{_editor_coverage(result['editor'])} tab.editor(target) returns these lines with "
+                          "where they start; read it until above and below are 0 before replacing the text",
+                          stacklevel=2)
+        return result["markdown"]
+
+    def editor(self, target: str) -> dict:
+        """A code editor's text as the lines the page holds, each as it is: indentation and blank lines kept.
+
+        target is an editable element with preformatted text, such as CodeMirror's .cm-content, or a
+        part of one. Returns {"lines": [...], "partial": bool, "above": int, "below": int}. An
+        editor of a long file mounts the lines in view only: partial is then True, and above and
+        below are how many lines of the file stand before the first and after the last of lines
+        (between, when present, counts lines left out among them). The counts are estimates from
+        the height of the space the editor leaves for them; 0 is exact. So lines[i] is line
+        above + i of the file. Before replacing the text, scroll the editor's scroll container
+        and read again until you have read with above == 0 and with below == 0.
+        tab.query(".cm-line", ["text"]) trims each line, and the page's Markdown collapses spaces.
+        Raises ValueError for a target that is not such an editor.
+        """
+        result = _cut(self._read("/api/markdown", _action_target(target)), "Editor text")
+        read = result.get("editor")
+        if not read:
+            raise ValueError(f"{target!r} is not a code editor (an editable element with preformatted text); "
+                             "read it with tab.markdown(target) or tab.snapshot(target, text=True)")
+        return {"lines": result["markdown"].split("\n") if read["lines"] else [], "partial": read.get("partial", False),
+                "above": read.get("above", 0), "below": read.get("below", 0),
+                **({"between": read["between"]} if read.get("between") else {})}
 
     def links(self, *, internal_only: bool = False) -> list[dict]:
         return self._request("/api/links", {"internalOnly": internal_only})["links"]

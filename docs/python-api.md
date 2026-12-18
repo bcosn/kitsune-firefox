@@ -209,7 +209,8 @@ Also available: `browser.windows` (`list()`, `create(url=None, incognito=False)`
 | --- | --- |
 | `text()` | Visible page text (up to 500,000 chars) |
 | `snapshot(target=None, *, max_depth=None, text=False)` | Accessibility-style tree with refs ([Snapshots](api-reference.md#browser_snapshottab_idnone-selectornone-refnone-max_depthnone-textfalse)) |
-| `markdown(target=None)` | Page or subtree as Markdown (input/textarea targets return their exact value) |
+| `markdown(target=None)` | Page or subtree as Markdown (input/textarea targets return their exact value, a code editor its exact lines) |
+| `editor(target)` | A [code editor](#code-editors)'s lines as they are, with what the editor has not mounted |
 | `html(target)` | Element's `outerHTML` (pass `"html"` for the full page) |
 | `query(selector, fields=None, *, limit=None)` | Extracted fields from matching elements (default 50 rows, max 500) |
 | `find(query)` | Elements matching a plain-English description (e.g., `"login button"`), best first |
@@ -245,6 +246,55 @@ import re
 lines = tab.snapshot("main", text=True).splitlines()
 result = [line for line in lines if re.search(r"원|USD", line)][:10]
 ```
+
+### Code editors
+
+A code editor such as CodeMirror keeps each line of a file in its own element, so its text has a
+shape that the other reads lose: `tab.query(".cm-line", ["text"])` trims each line's indentation,
+and the page's Markdown collapses its spaces. `tab.editor(target)` reads an editable element with
+preformatted text, or a part of one, as its lines, each as it is:
+
+```python
+part = tab.editor(".cm-content")
+# {"lines": ["def area(w, h):", "    return w * h", ""], "partial": True, "above": 40, "below": 77}
+```
+
+**The page may hold only part of the file.** An editor of a long file mounts the lines in view and
+leaves empty space for the rest. Then `partial` is `True`, `above` and `below` count the lines of
+the file before the first and after the last of `lines`, and `lines[i]` is line `above + i` of the
+file. The counts come from the height of the space the editor leaves: exact when every line has
+one height, an estimate when lines wrap, and `0` is always exact. `tab.markdown(target)` returns
+the same lines joined, and it and a `query` of the editor's lines warn when the editor is partial.
+
+**Before replacing an editor's text, read all of it:** scroll the editor's scroll container and
+read again until you have read with `above == 0` and with `below == 0`, placing each read at its
+`above`:
+
+```python
+editor, scroller = ".cm-content", ".cm-scroller"
+step = int(tab.bounds(scroller)["height"])
+tab.scroll("top", target=scroller)
+found = {}
+while True:
+    part = tab.editor(editor)
+    found.update({part["above"] + i: line for i, line in enumerate(part["lines"])})
+    if not part["below"]:
+        break
+    tab.scroll("down", step, target=scroller)
+    for _ in range(20):                      # until the editor has mounted the next lines
+        if tab.editor(editor)["above"] != part["above"]:
+            break
+        time.sleep(0.1)
+complete = sorted(found) == list(range(len(found)))
+result = {"complete": complete, "text": "\n".join(found[i] for i in sorted(found))}
+```
+
+`complete` is `False` when the reads left a hole. Where lines wrap, the counts are estimates:
+check that the lines two reads share are the same before trusting the join, or read the file
+another way the app offers, such as a raw view or a download link. A long file takes several
+scripts ([bounded batches](#execution-limits)): each window costs two or three calls.
+An editor with sensitive text is not read this way, and an editor that draws its lines outside
+an editable element (Monaco) is not recognized: `tab.editor` raises `ValueError` for both.
 
 ## Inspecting
 

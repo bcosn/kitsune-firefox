@@ -4388,6 +4388,34 @@ The Chrome build installs them from its main-world script (not checked in a real
 page that checks `event.isTrusted` still ignores synthetic input; for that, use
 [`browser_trusted_drag`](#browser_trusted_dragselector-to_selector-tab_idnone-steps10-firstfalse) (macOS).
 
+### POST /api/markdown
+`{ "selector": "main" }`, `{ "ref": "e12" }` or no target for the page.
+
+Returns `{ "markdown": "...", "length": N }`, cut at 80,000 characters (`truncated`). An `<input>` or
+`<textarea>` target reads as its exact value (#629).
+
+A **code editor** target reads as its exact lines (#777): an editable element whose `white-space`
+is preformatted (`pre`, `pre-wrap` or `break-spaces`), such as CodeMirror's
+`.cm-content`, or a part of one. `markdown` is then the lines joined by `\n`, each as it is:
+indentation, trailing spaces and blank lines are kept. A block element or a `<br>` ends a line,
+and a block that holds only a `<br>` is an empty line. The reply adds `editor`:
+
+```json
+{ "markdown": "    if value:\n        return value\n", "length": 35,
+  "editor": { "lines": 3, "partial": true, "above": 40, "below": 77 } }
+```
+
+An editor of a long file mounts only the lines in view and stands in for the rest with empty
+blocks of their height (CodeMirror's `.cm-gap`). `partial: true` says that the page holds part
+of the file; `above` and `below` are the lines such blocks stand for before the first line read
+and after the last, and `between`, when present, those among them. They are the blocks' height
+in lines of the median line's height: exact when every line has one height, an estimate when
+lines wrap, and `0` is always exact. An editor that holds all of its text has only `lines`.
+`POST /api/query` adds the same `editor` when its rows are inside a code editor, since their
+`text` is trimmed. An editor with sensitive text (see
+[Sensitive-field redaction](#sensitive-field-redaction)) is not read this way. An editor that
+draws its lines outside an editable element, such as Monaco, is not recognized.
+
 ### POST /api/find
 `{ "query": "search text" }` or `{ "selector": "a.link" }`
 

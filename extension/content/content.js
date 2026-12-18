@@ -5578,7 +5578,13 @@
     const unknownFields = !items.length ? [] : [...new Set(want.map(String))]
       .filter(f => !QUERY_BUILTIN_FIELDS.has(f) && !items.some(row => Object.hasOwn(row, f)));
     const roleHint = nodes.length ? null : roleSelectorHint(selector, false) || snapshotStateSelectorHint(selector);
+    // Rows that are lines of a code editor (#777): their text is trimmed, and a long file's editor
+    // holds only some of its lines. editor says so, with the coverage a read of the editor gives.
+    const editorHost = nodes.length ? preformattedEditorOf(nodes[0]) : null;
+    const editorRead = editorHost && editorHost !== nodes[0] ? editorLines(editorHost) : null;
+    const { lines: editorText, ...editorCoverage } = editorRead || {};
     return { count: items.length, total: nodes.length, truncated: nodes.length > items.length, items,
+             ...(editorRead && { editor: { lines: editorText.length, ...editorCoverage } }),
              ...(Object.keys(clipped).length && { clipped }), ...(unknownFields.length && { unknownFields }),
              ...(roleHint && { hint: roleHint }) };
   }
@@ -5758,6 +5764,70 @@
     };
   }
 
+  // ── Preformatted editors (#777) ──
+  // A code editor is an editable region whose white-space is preformatted (CodeMirror's
+  // .cm-content): its indentation and blank lines are its content. A query's text field trims a
+  // line and Markdown collapses its spaces, so such an editor is read as its lines instead.
+  function isPreformattedEditor(el) {
+    if (!el || !isEditableRegion(el)) return false;
+    // Not pre-line, which keeps line breaks and collapses the spaces an indentation is made of.
+    return ['pre', 'pre-wrap', 'break-spaces'].includes(styleOf(el)?.whiteSpace);
+  }
+
+  // The editor that holds el, as its editing host; null for anything else.
+  function preformattedEditorOf(el) {
+    let host = null;
+    for (let node = el; node && isEditableRegion(node); node = node.parentElement) host = node;
+    return isPreformattedEditor(host) ? host : null;
+  }
+
+  // root's text as the lines it shows, each as it is: a block element or a <br> ends a line, and a
+  // block that holds only a <br> is an empty line. An editor of a long file mounts the lines in
+  // view and stands in for the rest with empty blocks of their height (CodeMirror's .cm-gap), so
+  // only part of the file is in the page: above, below and between are those blocks before the
+  // first line, after the last and among them, in lines of the median line's height. They are
+  // estimates, exact when lines are of one height; 0 is exact. null when root's text is sensitive.
+  function editorLines(root) {
+    if (holdsSensitiveText(root) || redactedText(root) !== root.textContent) return null;
+    const lines = [], heights = [], gaps = [];
+    let current = null;
+    const close = () => { if (current !== null) { lines.push(current); current = null; } };
+    const heightOf = el => el.getBoundingClientRect?.().height || 0;
+    const walk = node => {
+      for (const child of node.childNodes) {
+        if (child.nodeType === 3) {
+          child.textContent.split('\n').forEach((part, i) => {
+            if (i) close();
+            current = (current ?? '') + part;
+          });
+        } else if (child.nodeType !== 1) continue;
+        else if (child.tagName === 'BR') {
+          current ??= '';
+          close();
+        } else if (!separatesText(child)) walk(child);
+        else if (!child.textContent && !child.querySelector?.('br')) {
+          close();
+          if (heightOf(child) > 0) gaps.push({ at: lines.length, height: heightOf(child) });
+        } else {
+          close();
+          const before = lines.length;
+          walk(child);
+          close();
+          if (lines.length === before + 1 && heightOf(child) > 0) heights.push(heightOf(child));
+        }
+      }
+    };
+    walk(root);
+    close();
+    const lineHeight = heights.sort((a, b) => a - b)[Math.floor(heights.length / 2)] || 0;
+    // A block shorter than a line and a half is spacing, not lines left out.
+    const hidden = gaps.filter(gap => lineHeight && gap.height >= lineHeight * 1.5);
+    const count = where => hidden.filter(where).reduce((sum, gap) => sum + Math.round(gap.height / lineHeight), 0);
+    const above = count(gap => gap.at === 0), below = count(gap => gap.at === lines.length && gap.at > 0);
+    const between = count(gap => gap.at > 0 && gap.at < lines.length);
+    return { lines, ...(hidden.length ? { partial: true, above, below, ...(between ? { between } : {}) } : {}) };
+  }
+
   // ── Markdown export (in-house, DOM walker) ──
   function getMarkdown(selector) {
     const root = selector ? resolveElement(selector) : document.body;
@@ -5766,6 +5836,15 @@
     if (['INPUT', 'TEXTAREA'].includes(root.tagName)) {
       const value = isSensitiveField(root) ? '' : String(root.value ?? '');
       return { markdown: value.slice(0, 80000), length: value.length, ...(value.length > 80000 && { truncated: true }) };
+    }
+    // A code editor, or a part of one, reads as its lines (#777). editor says how many, and what
+    // of the file the page does not hold.
+    const read = selector && preformattedEditorOf(root) ? editorLines(root) : null;
+    if (read) {
+      const { lines, ...coverage } = read;
+      const value = lines.join('\n');
+      return { markdown: value.slice(0, 80000), length: value.length, ...(value.length > 80000 && { truncated: true }),
+        editor: { lines: lines.length, ...coverage } };
     }
     // An element's own text nodes are left out when its text is sensitive.
     function walkChildren(el) {

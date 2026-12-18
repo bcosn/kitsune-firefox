@@ -303,6 +303,52 @@ class TabRequestTests(BridgeTestCase):
             warnings.simplefilter("error")
             self.assertEqual(self.tab.query("a"), [])
 
+    def test_a_code_editor_reads_as_its_lines_and_its_reads_warn_of_what_is_left_out(self):
+        # #777: a virtualized editor holds part of its file; a query trims its lines.
+        text = "def area(w, h):\n    return w * h\n"
+        partial = {"lines": 3, "partial": True, "above": 40, "below": 77}
+        self.reply("/api/markdown", {"markdown": text, "length": len(text), "editor": partial})
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            read = self.tab.editor(".cm-content")
+        self.assertEqual(read, {"lines": ["def area(w, h):", "    return w * h", ""], "partial": True, "above": 40, "below": 77})
+        self.assertEqual(caught, [], "the dict says it; no warning")
+        self.assertEqual(self.bridge.last.body, {"tabId": 7, "selector": ".cm-content"})
+        with self.assertWarnsRegex(UserWarning, r"^This editor holds 3 lines of its file in the page and leaves out the "
+                                                r"rest \(about 40 above, about 77 below\)\. tab\.editor\(target\) returns "
+                                                r"these lines with where they start; read it until above and below are 0 "
+                                                r"before replacing the text$"):
+            self.assertEqual(self.tab.markdown(".cm-content"), text)
+        # An editor that holds its whole text, an empty one, and lines left out among the others.
+        self.reply("/api/markdown", {"markdown": "a\n  b", "length": 5, "editor": {"lines": 2}})
+        with warnings.catch_warnings(record=True) as caught:
+            warnings.simplefilter("always")
+            self.assertEqual(self.tab.editor("e5"), {"lines": ["a", "  b"], "partial": False, "above": 0, "below": 0})
+            self.assertEqual(self.tab.markdown("e5"), "a\n  b")
+        self.assertEqual(caught, [])
+        self.assertEqual(self.bridge.last.body, {"tabId": 7, "ref": "e5"})
+        self.reply("/api/markdown", {"markdown": "", "length": 0, "editor": {"lines": 0}})
+        self.assertEqual(self.tab.editor("e5")["lines"], [])
+        self.reply("/api/markdown", {"markdown": "a\nb", "length": 3,
+                                     "editor": {"lines": 2, "partial": True, "above": 0, "below": 0, "between": 9}})
+        self.assertEqual(self.tab.editor("e5"), {"lines": ["a", "b"], "partial": True, "above": 0, "below": 0, "between": 9})
+        # What is not a code editor has no lines to give.
+        self.reply("/api/markdown", {"markdown": "# Title", "length": 7})
+        with self.assertRaisesRegex(ValueError, r"^'main' is not a code editor \(an editable element with preformatted "
+                                                r"text\); read it with tab\.markdown\(target\) or "):
+            self.tab.editor("main")
+        # Rows of a query that are an editor's lines.
+        rows = {"items": [{"tag": "div", "text": "return w * h"}], "count": 1, "total": 1, "truncated": False}
+        for editor, said in ((partial, ". This editor holds 3 lines of its file in the page and leaves out the rest "
+                                       "(about 40 above, about 77 below)."), ({"lines": 12}, "")):
+            self.reply("/api/query", {**rows, "editor": editor})
+            with warnings.catch_warnings(record=True) as caught:
+                warnings.simplefilter("always")
+                self.tab.query(".cm-line", ["text"])
+            self.assertEqual([str(w.message) for w in caught],
+                             ["These rows are lines of a code editor, and the text field trims each: "
+                              "tab.editor(target) reads the editor's lines as they are" + said])
+
     def test_query_warns_when_a_field_was_clipped(self):
         # #613: a clipped text field read like the element's whole text.
         self.reply("/api/query", {"items": [{"text": "x" * 400}], "count": 1, "total": 1, "truncated": False,
