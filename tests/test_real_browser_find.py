@@ -71,9 +71,24 @@ input { width: 60px }</style>
     _field("Y position", "Y", 64), _field("Min width", "W", 0, ' aria-label="Min width"'))
 
 
+# From the review of #792: a page inside a wrapper that is focusable and nothing more, as a
+# router's focus wrapper is, with an open dialog, a nested list, and a select with many options
+# beside its caption.
+WRAPPED_PAGE = """<!doctype html><meta charset="utf-8"><title>Files</title>
+<div id="focus-wrapper" tabindex="-1">
+<h2>Delete file</h2>%s<p id="how">Choose delete file to remove it for good.</p>
+<ul><li id="settings">Settings<ul><li>Display settings</li><li>Sound settings</li></ul></li></ul>
+<div class="field"><div><span>Typeface</span></div><div><select id="face">%s</select></div></div>
+</div>
+<div role="dialog" tabindex="-1" aria-label="Confirm"><h2>Discard draft</h2><p>You cannot undo a discard.</p>
+<button>Discard</button></div>""" % (
+    "".join(f"<p>Paragraph {i} of filler copy that makes this page longer than two hundred characters.</p>" for i in range(6)),
+    "".join(f"<option>Font family {i}</option>" for i in range(30)))
+
+
 class _Page(BaseHTTPRequestHandler):
     def do_GET(self):
-        body = (CROWDED_PAGE if self.path == "/crowded" else DESIGN_PAGE if self.path == "/design" else PAGE).encode()
+        body = {"/crowded": CROWDED_PAGE, "/design": DESIGN_PAGE, "/wrapped": WRAPPED_PAGE}.get(self.path, PAGE).encode()
         self.send_response(200)
         self.send_header("Content-Type", "text/html; charset=utf-8")
         self.end_headers()
@@ -165,6 +180,24 @@ class RealBrowserFindTests(harness.RealBrowserTestCase):
         # wap-204 printed three such searches: 7,039 characters for these three before #779.
         printed = sum(len(json.dumps(self.find(tab_id, query)["results"])) for query in ("width", "height", "X position"))
         self.assertLess(printed, 3000)
+
+    def test_text_in_a_focusable_wrapper_or_a_dialog_is_found_as_itself_and_a_select_by_its_caption(self):
+        tab_id = self.open_tab(self.site.origin + "/wrapped")
+
+        def found(query):
+            return [(r["tag"], r["text"][:29].strip(), r.get("label")) for r in self.find(tab_id, query)["results"]]
+        # The wrapper around the page is focusable, which does not make the page's text its name:
+        # the heading and the paragraph are listed, as they were before #779.
+        self.assertEqual(found("delete file"), [("div", "Delete file Paragraph 0 of fi", None), ("h2", "Delete file", None),
+                                                ("p", "Choose delete file to remove", None)])
+        # Nor is a dialog its button: its heading and its paragraph are matches of their own.
+        self.assertEqual(found("discard"), [("button", "Discard", None), ("div", "Discard draft You cannot undo", None),
+                                            ("h2", "Discard draft", None), ("p", "You cannot undo a discard.", None)])
+        # A list item with text of its own beside its sub-list is listed with the items inside it.
+        self.assertEqual(sorted(text for _, text, _ in found("settings")),
+                         ["Display settings", "Settings Display settings Sou", "Sound settings"])
+        # A select's options are not its caption: it is found by the caption, and says so.
+        self.assertEqual(found("typeface"), [("select", "Font family 0 Font family 1 F", "Typeface"), ("span", "Typeface", None)])
 
     def test_dom_on_a_crowded_page_is_capped_and_scoped_reads_return_the_subtree(self):
         tab_id = self.open_tab(self.site.origin + "/crowded")

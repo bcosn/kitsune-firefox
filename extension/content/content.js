@@ -2377,19 +2377,42 @@
   const FIND_CAPTION_LEVELS = 6;
   const FIND_CAPTION_LIMIT = 40;
   const FIND_CONTROLS = 'a, button, input, select, textarea, summary, [role], [onclick], [tabindex], [contenteditable]';
+  // As a <label>'s text is capped (labelText): a paragraph that aria-labelledby points at is not a
+  // name to match single words against.
+  const FIND_LABEL_LIMIT = 80;
+  // During one find: a wrapper -> the length of its text and how many controls it holds. The
+  // fields of a grid or a table share their wrappers, and counting anew for each field made a
+  // find take time with the square of their number.
+  let findWrappers = null;
+  function findWrapper(node) {
+    let facts = findWrappers?.get(node);
+    if (!facts) {
+      facts = { length: (node.textContent || '').length, counted: null,
+        // Counted when asked: a wrapper too long to be a caption, which may hold the whole page, is not.
+        get controls() {
+          this.counted ??= Array.from(node.querySelectorAll(FIND_CONTROLS)).filter(isInteractiveElement).length;
+          return this.counted;
+        } };
+      findWrappers?.set(node, facts);
+    }
+    return facts;
+  }
   function findFieldLabel(el) {
     if (!isLabeledField(el)) return '';
     const named = labelledByText(el) || findLabel(el);
-    if (named) return String(named).replace(/\s+/g, ' ').trim();
+    if (named) return String(named).replace(/\s+/g, ' ').trim().slice(0, FIND_LABEL_LIMIT);
     if (/\p{L}/u.test(`${el.placeholder || ''}${el.title || ''}`)) return '';
     const names = [];
     let text = '';
     const body = docOf(el).body;
+    // A select's options and a textarea's text are the field's own content, not its caption's.
+    const own = (el.textContent || '').length;
     for (let node = flatParent(el), level = 0; node && node !== body && level < FIND_CAPTION_LEVELS;
       node = flatParent(node), level++) {
+      if (!node.querySelectorAll) break;
       // textContent bounds the rendered text, and is cheap on a wrapper that holds a whole page.
-      if (!node.querySelectorAll || (node.textContent || '').length > FIND_CAPTION_LIMIT * 5) break;
-      if (Array.from(node.querySelectorAll(FIND_CONTROLS)).filter(isInteractiveElement).length !== 1) break;
+      const wrapper = findWrapper(node);
+      if (wrapper.length - own > FIND_CAPTION_LIMIT * 5 || wrapper.controls !== 1) break;
       // As a <label>'s text is read: without the field's own content.
       const shown = textWithout(node, el).replace(/\s+/g, ' ').trim();
       if (shown.length > FIND_CAPTION_LIMIT) break;
@@ -2456,10 +2479,15 @@
     if (!parsed.terms.length) return { results: [], hint: FIND_NO_MATCH_HINT };
     const scored = [];
     const candidates = deepQuerySelectorAll('a, button, input, select, textarea, [role], [onclick], label, h1, h2, h3, h4, h5, h6, p, span, div, li, td, th, img');
-    for (const el of candidates) {
-      if (isHidden(el)) continue;
-      const match = scoreMatch(el, parsed);
-      if (match) scored.push({ el, ...match });
+    findWrappers = new Map();
+    try {
+      for (const el of candidates) {
+        if (isHidden(el)) continue;
+        const match = scoreMatch(el, parsed);
+        if (match) scored.push({ el, ...match });
+      }
+    } finally {
+      findWrappers = null;
     }
     if (!scored.length) return { results: [], hint: FIND_NO_MATCH_HINT };
 
@@ -2477,8 +2505,14 @@
 
   // One match per nest (#779). A caption's wrappers each have its text, and so match as it does: of
   // elements that are not controls, one that holds another match of as many terms is left out, so
-  // the innermost is listed. So is the text inside a control that matches as many terms: a
-  // button's inner span is the button. A wrapper that matches more terms than anything in it stays.
+  // the innermost is listed. A wrapper that matches more terms than anything in it stays, and so
+  // does one with text of its own beside its children: that text is in no other match.
+  // The text inside a control that matches as many terms is left out too, when the control is
+  // named by its content (FIND_NAMED_BY_CONTENT) and that text is at least half of it: a button's
+  // inner span is the button. The heading of a dialog, the paragraphs of a wrapper that is only
+  // focusable (tabindex) and one line of a card that is a link are not.
+  const FIND_NAMED_BY_CONTENT = new Set(['button', 'link', 'tab', 'menuitem', 'menuitemcheckbox', 'menuitemradio',
+    'option', 'treeitem', 'checkbox', 'radio', 'switch']);
   function withoutNestedMatches(matches) {
     const byElement = new Map(matches.map(entry => [entry.el, entry]));
     const inside = new Map();  // a matched element -> the most terms a match inside it has
@@ -2487,12 +2521,14 @@
       for (let node = flatParent(entry.el); node; node = flatParent(node)) {
         const outer = byElement.get(node);
         if (!outer) continue;
-        if (outer.interactive && outer.matched >= entry.matched) inControl.add(entry);
+        if (outer.byContent && outer.matched >= entry.matched && entry.textLength * 2 >= outer.textLength) {
+          inControl.add(entry);
+        }
         if ((inside.get(node) ?? 0) < entry.matched) inside.set(node, entry.matched);
       }
     }
     return matches.filter(entry => entry.interactive ||
-      (!inControl.has(entry) && (inside.get(entry.el) ?? 0) < entry.matched));
+      (!inControl.has(entry) && ((inside.get(entry.el) ?? 0) < entry.matched || directText(entry.el))));
   }
 
   function makeResult(el) {
@@ -2556,9 +2592,10 @@
     score += Math.max(0, ...fields.map(field => field.phrase)) * 3;
     const interactive = isInteractiveElement(el);
     if (interactive) score += 1;
-    // A field has no text: its label's length says how specific the match is (#779).
-    return { score: Math.round(score * 100) / 100, matched, textLength: (text || label).length, interactive,
-      ...(label && !text ? { label } : {}) };
+    // What has no text is as specific as its name is long (#779): a field's label, and a button's
+    // aria-label, so that the two tie as they did when neither counted.
+    return { score: Math.round(score * 100) / 100, matched, interactive, byContent: FIND_NAMED_BY_CONTENT.has(role),
+      textLength: (text || label || el.getAttribute('aria-label') || '').length, ...(label ? { label } : {}) };
   }
 
   // ── Opened popups (#329) ──
