@@ -814,6 +814,36 @@ PUBLISHED_TOOLS: set[str] = set()
 _SESSION_TOOLS: "weakref.WeakKeyDictionary[object, set[str]]" = weakref.WeakKeyDictionary()
 # The site helper domains a session's script results have named (#743), each once.
 _SESSION_HELPERS: "weakref.WeakKeyDictionary[object, set[str]]" = weakref.WeakKeyDictionary()
+# A session's previous browser_run_python call (#775): {at, reply}, or for a call the client
+# cancelled {at, abandoned: {operations, output}}. A client that stops waiting gets no reply: Pi
+# returned only "MCP request timed out after 60000ms" for a script that had 120 s. The next
+# script's reply carries a cancelled one as previous_script, once, and any script reads the
+# previous reply as browser.last_script, since a client need not cancel what it stops waiting for.
+_SESSION_SCRIPTS: "weakref.WeakKeyDictionary[object, dict]" = weakref.WeakKeyDictionary()
+# The end of a cancelled script's output that its record keeps.
+ABANDONED_OUTPUT_LIMIT = 2000
+ABANDONED_HINT = ("The client stopped waiting for your previous browser_run_python call (its MCP request timed out or "
+                  "was cancelled), so that script was stopped and its reply never arrived. operations lists every "
+                  "call it had sent; nothing after them was sent.{unknown} Do not replay that script: check the page, "
+                  "then run only what is left. Keep a script's timeout below the client's own request timeout.")
+
+
+def _last_script(record: dict | None) -> dict | None:
+    """A session's previous script as a later one is told of it: its reply, or what a cancelled one had done."""
+    if record is None:
+        return None
+    ago = {"seconds_ago": round(time.monotonic() - record["at"])}
+    if "reply" in record:
+        return {**record["reply"], **ago}
+    from .script_runner import _compact_operations
+    sent, output = record["abandoned"]["operations"], record["abandoned"]["output"].decode("utf-8", "ignore")
+    unknown = any(entry["status"] == "unknown" for entry in sent)
+    return {"ok": False, "code": "client_cancelled", "error": "The client cancelled the call before the script ended",
+            **ago, "output": output[-ABANDONED_OUTPUT_LIMIT:],
+            **({"output_truncated": True} if len(output) > ABANDONED_OUTPUT_LIMIT else {}),
+            "operations": _compact_operations(sent),
+            "hint": ABANDONED_HINT.format(unknown=" The one marked unknown was in flight and may have taken effect."
+                                          if unknown else "")}
 
 
 def session_tools(session) -> set[str]:
@@ -1736,10 +1766,30 @@ async def browser_run_python(
         tab_id = await anyio.to_thread.run_sync(_viewed_tab_id)
     # #682: the rendering state of direct navigates and new tabs reaches the next script that starts.
     used_tabs = {tab_id} if tab_id is not None else set()
-    result = await run_python(code, _client, timeout=timeout, tab_id=tab_id, approve=approve,
-                              rendering_tabs=tools.rendering_tabs, helpers=HELPERS_DIRECTORY, used_tabs=used_tabs)
+    session = mcp.session()
+    request = mcp._mcp_server.request_context if session is not None else None
+    previous = _SESSION_SCRIPTS.get(session) if session is not None else None
+    last = _last_script(previous)
+
+    def abandon(record):
+        if session is not None:
+            _SESSION_SCRIPTS[session] = {"at": time.monotonic(), "abandoned": record}
+
+    async with anyio.create_task_group() as group:
+        # #775: a client that resets its request timeout on progress keeps waiting for a long script.
+        if _sends_progress(request):
+            group.start_soon(_keep_alive, session, request, "The script is running")
+        result = await run_python(code, _client, timeout=timeout, tab_id=tab_id, approve=approve,
+                                  rendering_tabs=tools.rendering_tabs, helpers=HELPERS_DIRECTORY,
+                                  used_tabs=used_tabs, on_abandon=abandon, last_script=last)
+        group.cancel_scope.cancel()
+    if previous is not None and "abandoned" in previous:
+        # Once: this call's record replaces it. Read again, for the operation that was in flight.
+        result["previous_script"] = _last_script(previous)
+    if session is not None:
+        _SESSION_SCRIPTS[session] = {"at": time.monotonic(), "reply": {
+            key: value for key, value in result.items() if key not in ("image", "previous_script")}}
     if HELPERS_DIRECTORY:
-        session = mcp.session()
         named = _SESSION_HELPERS.setdefault(session, set()) if session is not None else set()
         if line := await anyio.to_thread.run_sync(_helpers_hint, used_tabs, named):
             result["helpers"] = line

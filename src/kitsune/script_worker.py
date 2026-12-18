@@ -120,6 +120,17 @@ class _Client:
 
 
 class _ScriptBrowser(Browser):
+    _last_script = None
+
+    @property
+    def last_script(self) -> dict | None:
+        """The reply of this session's previous script, as the client was sent it, with seconds_ago;
+        None when there was none (#775). For a call whose reply never arrived, because the MCP
+        client stopped waiting: a script it cancelled has code client_cancelled and the
+        operations it had sent, one it did not cancel ran to its end. Read it and the page before
+        repeating a write; do not replay that script."""
+        return self._last_script
+
     @property
     def calls_left(self) -> int:
         """Browser calls this script may still make before ScriptLimit."""
@@ -189,6 +200,7 @@ def main():
     request = json_module.loads(_INPUT.readline())
     client = _Client(request["calls_left"], request["seconds_left"])
     browser = _ScriptBrowser(client)
+    browser._last_script = request.get("last_script")  # #775
     browser._rendering.update(request.get("rendering_tabs") or ())  # #682
     # #574: scripts used time, re and json without importing them, after earlier operations had run.
     namespace = {"__name__": "__main__", "browser": browser, "time": time, "re": re, "json": json_module,

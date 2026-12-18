@@ -95,6 +95,10 @@ result = tab.snapshot()
 - Check remaining budget with `browser.calls_left` and `browser.seconds_left`.
 - Hitting the 101st call or the deadline raises `ScriptLimit` (`script_operation_limit` or `script_timeout`) without sending the call. Because `ScriptLimit` inherits from `BaseException`, `except Exception` / `except KitsuneError` won't swallow it, while `finally` and `except ScriptLimit` still run so you can print partial progress.
 - An in-flight call interrupted by the deadline is marked `unknown` in `operations` (the bridge may still complete it—read the page before retrying writes).
+- **The client's own deadline (#775):** `timeout` is the script's deadline. The MCP client has a request timeout of its own, which Kitsune cannot see: a client that waits 60 s returns only its own timeout error for a script that asked for 120 s, with no reply to read. Keep `timeout` below the client's request timeout, or raise the client's. A client that asks for progress is sent a notification every 10 s while a script runs, which keeps a client waiting that resets its timeout on progress. When the client gives up first:
+    - **It cancels the call** (clients on the TypeScript SDK do): the script is stopped at once and nothing more is sent. The operation in flight is not recalled; it may still take effect. The next script's reply carries `previous_script`, once: `{"code": "client_cancelled", "operations": [...], "output": "...", "seconds_ago": 4, "hint": "..."}`. `operations` lists every call that script had sent, with `unknown` for the one in flight until the bridge has answered it; a call that is not listed was never sent. `output` is the last 2,000 characters it printed.
+    - **It only stops waiting** (clients on the Python SDK do): the script runs to its end, writes included, and its reply is dropped. Kitsune cannot tell that this happened.
+    - **Either way, do not run the script again.** In a new script, `browser.last_script` is the previous script's reply (or the cancelled one's record), with `seconds_ago`; `None` when there was none. Read it, then the page, and run only what is left.
 
 ### Errors, approvals, and side-channel reports
 
