@@ -54,7 +54,7 @@ one match, else `ambiguous_target`; `first=True` takes the first. `fill` replace
 
 ```python
 r = tab.click("e15")     # with expect={"text": "Saved"}: outcome_not_observed when it doesn't show
-if "Order placed" not in r["snapshot"]:                # what comes later: wait for it, don't sleep
+if "Order placed" not in r.get("snapshot", ""):        # what comes later: wait for it, don't sleep
     tab.wait_for(text="Order placed", timeout=10000)   # raises TimedOut
 ```
 

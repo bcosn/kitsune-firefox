@@ -307,12 +307,15 @@ An action does not return at dispatch. `click`, `double_click`, `hover`, `drag`,
 `r["snapshot"]`:
 
 - at least 400 ms after the action in a visible tab and 1.1 s in a hidden one, where Firefox slows
-  page timers (a plain field write in a visible tab has no minimum);
+  page timers (in a visible tab a plain field write has no minimum, nor has a key the page handled
+  once it has changed the page);
 - then until the page has made no DOM change for 150 ms and the requests the action started are done;
 - for at most 1.5 s, or 4 s while such requests are pending.
 
-`navigate` and a navigating `submit_form` wait for the new document and return its snapshot.
-`scroll` and `fill_form` return at once, without a snapshot
+An action that loads another page, such as a click on a link, also waits for that page, for up to
+10 s, and returns its full snapshot with `navigated`. `navigate` and a navigating `submit_form` wait
+for the new document and return its snapshot; a `submit_form` the page handles itself settles like
+a click. `scroll` and `fill_form` return at once, without a snapshot
 ([Post-action snapshots](api-reference.md#post-action-snapshots)).
 
 So the page's first reaction needs no `time.sleep`: it is in the result. Settling does not mean
@@ -320,31 +323,44 @@ that the app has finished, though. Check the result, then wait for a condition f
 
 ```python
 r = tab.click("text=Place order")
-if "Order placed" not in r["snapshot"]:               # the first reaction is here already
+if "Order placed" not in r.get("snapshot", ""):       # the first reaction is here already
     tab.wait_for(text="Order placed", timeout=10000)   # a later one: returns when it is there
 ```
+
+`r.get`, since a result has no `snapshot` when the page could not be read (`snapshot_error`) or
+the bridge runs with `KITSUNE_POST_ACTION_SNAPSHOT=0`, which also turns the settle wait off.
 
 - **Delayed rendering:** A confirmation after a slow request, a debounced search, a job the server
   finishes seconds later or a page that polls can change the page after the settle wait has ended.
   Wait for what you expect: `wait_for(text=...)`, `text_gone="Loading"`, `target=`, `url=` for a
   redirect, or `content=True` for a page that is still rendering. A wait returns as soon as its
   condition holds, so a generous `timeout` costs nothing on a quick page, and its `TimedOut` is
-  catchable.
-- **Virtualized lists:** A long list or grid keeps only the rows in view in the page, so
-  `tab.text()` and `tab.query()` read those and no others. Scroll its container, then wait for the
-  rows to change before reading again, since a scroll does not wait:
+  catchable. `text` and `text_gone` match a substring of the whole page's text: `text_gone="Item 1"`
+  does not hold while `Item 11` is shown.
+- **Virtualized lists:** A long list or grid keeps only the rows near the view in the page, so
+  `tab.text()` and `tab.query()` read those and no others. Scroll its container and read again
+  until the rows differ, since a scroll does not wait and no wait condition says that the rows
+  changed (a list may keep the row that left the view, and a row's text may be part of another's):
 
     ```python
-    seen = []
+    result = seen = []                     # set first: a limit keeps result
+    rows = None
     while True:
-        rows = [row["text"] for row in tab.query("#list li", ["text"])]
+        for _ in range(6):                 # up to 3 s for the list to show the rows it scrolled to
+            now = [row["text"] for row in tab.query("#list li", ["text"])]
+            if now != rows:
+                break
+            time.sleep(0.5)
+        rows = now
         seen += [row for row in rows if row not in seen]
-        tab.scroll("down", 300, target="#list")
-        try:
-            tab.wait_for(text_gone=rows[0], timeout=3000)   # the first row read has scrolled away
-        except TimedOut:                                    # nothing changed: the end of the list
-            break
+        if not tab.scroll("down", 300, target="#list")["scrolled_by"]:
+            break                          # the container did not move: the end of the list
     ```
+
+    Scroll by about the container's height. A step costs three or four of a script's 100 calls, so
+    a list of more than some twenty-five steps ends at that limit with the rows so far in `result`
+    ([Execution limits](#execution-limits)); the list stays where it is, and the next script goes on
+    from there. Rows with the same text are kept once.
 
 - **When a sleep is right:** When nothing on the page says that the work is done (an animation that
   has to finish, a debounce with no visible state, a site's rate limit), `time.sleep` is the tool.
