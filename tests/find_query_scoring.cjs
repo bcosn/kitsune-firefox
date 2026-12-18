@@ -1,6 +1,8 @@
 // Run with: node tests/find_query_scoring.cjs (no browser or npm dependencies).
 // Issue #152: browser_find scores query terms, so descriptive queries find their target
 // and unmatched elements (such as a header nav) never pass the filter.
+// Issue #779: a field is found by its label or the caption beside it, and nested matches are
+// listed once.
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const vm = require('node:vm');
@@ -21,6 +23,15 @@ class Element {
   get firstElementChild() { return this.children[0] || null; }
   get textContent() { return this.childNodes.map(node => node.textContent).join(''); }
   get descendants() { return this.children.flatMap(child => [child, ...child.descendants]); }
+  get siblings() { return this.parentElement?.children || []; }
+  get previousElementSibling() { return this.siblings[this.siblings.indexOf(this) - 1] || null; }
+  get nextElementSibling() { return this.siblings[this.siblings.indexOf(this) + 1] || null; }
+  // Only what a label search asks for: the fields, or the controls, inside this element.
+  querySelectorAll(selector) {
+    const tags = selector === 'input, select, textarea' ? ['INPUT', 'SELECT', 'TEXTAREA']
+      : selector.startsWith('a, button, input, select, textarea,') ? ['A', 'BUTTON', 'INPUT', 'SELECT', 'TEXTAREA'] : [];
+    return this.descendants.filter(el => tags.includes(el.tagName));
+  }
   getAttribute(key) { return this.attrs[key] ?? null; }
   hasAttribute(key) { return key in this.attrs; }
   matches() { return false; }
@@ -44,7 +55,15 @@ const field = (tagName, attrs, props) => new Element(tagName, attrs, [], props);
     h('DIV', {}, reviewType, h('BUTTON', {}, 'Playtime'), h('BUTTON', {}, 'Language'), koreanReviewType),
     h('P', {}, 'Showing 1,234 reviews that match the filters above'),
     search, sort, password);
-  const body = h('BODY', {}, nav, main);
+  // #779: a design tool's sidebar. A caption in nested wrappers beside an unnamed field with a
+  // one-letter label, and a button whose text is in a span.
+  const captioned = (caption, letter, id) => h('DIV', { class: 'field' },
+    h('DIV', {}, h('DIV', {}, h('SPAN', {}, caption))),
+    h('DIV', {}, h('SPAN', {}, letter), field('INPUT', {}, { id, type: 'number', value: '1' })));
+  const sidebar = h('ASIDE', {},
+    h('DIV', { class: 'row' }, captioned('Opacity', 'O', 'opacity-field'), captioned('Blur radius', 'B', 'blur-field')),
+    h('DIV', {}, h('BUTTON', {}, h('SPAN', {}, 'Apply blur'))));
+  const body = h('BODY', {}, nav, main, sidebar);
 
   let listener;
   const context = vm.createContext({
@@ -105,6 +124,20 @@ const field = (tagName, attrs, props) => new Element(tagName, attrs, [], props);
   assert.deepEqual(summary(secret), summary(decoy));
   assert.deepEqual(summary(secret), [['#password', '', summary(secret)[0][2]]]);
   assert.equal((await find(MARKER)).results.length, 0);
+
+  // #779: the field a caption stands beside is first, with the caption as its label, then the
+  // caption's innermost element. The wrappers that repeat the caption's text are not listed.
+  const listed = async query => Array.from((await find(query)).results, r => [r.tag, r.text || r.label, r.score]);
+  assert.deepEqual(await listed('opacity'), [['input', 'Opacity O', 10], ['span', 'Opacity', 6]]);
+  // A button is listed once, not with its inner span; a word two neighbors share finds both.
+  assert.deepEqual(await listed('blur'),
+    [['input', 'Blur radius B', 10], ['button', 'Apply blur', 7], ['span', 'Blur radius', 6]]);
+  const field779 = (await find('opacity')).results[0];
+  assert.deepEqual([field779.selector, field779.interactive, /^s\d+e\d+$/.test(field779.ref)], ['#opacity-field', true, true]);
+  // A wrapper that matches more of the query than anything inside it is still the best match.
+  const both = await listed('opacity blur');
+  assert.deepEqual(both[0].slice(0, 2), ['div', 'Opacity O Blur radius B']);
+  assert.deepEqual(both.slice(1).map(([tag]) => tag).sort(), ['button', 'input', 'input', 'span', 'span']);
 
   console.log('find query scoring checks passed');
 })().catch(error => { console.error(error); process.exitCode = 1; });
