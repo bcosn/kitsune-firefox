@@ -79,6 +79,11 @@ class Installer(unittest.TestCase):
         self.assertEqual(data["mcp_servers"]["example"]["command"], "keep")
         self.assertEqual(data["settings"]["label"], "我的设置")
 
+    def test_installer_embeds_normalized_windows_manifest(self):
+        manifest = (ROOT / "firefox/installer/setup.manifest").read_bytes().replace(b"\r\n", b"\n")
+        self.assertEqual(self.exe.read_bytes().count(manifest), 1)
+        self.assertNotIn(manifest.replace(b"\n", b"\r\n"), self.exe.read_bytes())
+
     def test_create_config_in_existing_codex_home(self):
         self.config.unlink()
         self.call("install")

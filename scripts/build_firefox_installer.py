@@ -37,11 +37,16 @@ def compiler():
 
 
 def compile_app(work, *, tests=False):
+    # Git archives on Windows can use CRLF even when a checkout uses LF.
+    # Roslyn embeds the Windows application manifest verbatim, so normalize
+    # build inputs before compilation. Never rewrite any signed payload.
+    for name in ("Icon.cs", "InstallCore.cs", "Setup.cs", "setup.manifest"):
+        (work / name).write_bytes((SOURCE / name).read_bytes().replace(b"\r\n", b"\n"))
     lib = Path(os.environ["WINDIR"]) / "Microsoft.NET/Framework64/v4.0.30319"
     flags = [compiler(), "/nologo", "/noconfig", "/nostdlib+", "/platform:x64", "/warnaserror+",
              "/langversion:7.3", "/optimize+", "/deterministic+", "/debug-", "/codepage:65001",
              "/utf8output", *[f"/reference:{lib / (name + '.dll')}" for name in LIBRARIES]]
-    invoke([*flags, "/target:exe", "/out:IconBuilder.exe", SOURCE / "Icon.cs"], work)
+    invoke([*flags, "/target:exe", "/out:IconBuilder.exe", "Icon.cs"], work)
     invoke([work / "IconBuilder.exe", "Setup.ico"], work)
     output = "InstallerChecks.exe" if tests else APP_NAME
     target = ["/target:exe", "/main:Bcosn.Setup.InstallerTests",
@@ -55,8 +60,7 @@ def compile_app(work, *, tests=False):
     (work / "BuildData.cs").write_text("namespace Bcosn.Setup { static class BuildData {\n" +
                                       "\n".join(constants) + "\n} }\n", encoding="utf-8")
     invoke([*flags, *target, "/out:" + output, "/win32icon:Setup.ico",
-            "/win32manifest:" + str(SOURCE / "setup.manifest"), *resources,
-            "BuildData.cs", SOURCE / "InstallCore.cs", SOURCE / "Setup.cs"], work)
+            "/win32manifest:setup.manifest", *resources, "BuildData.cs", "InstallCore.cs", "Setup.cs"], work)
     return work / output
 
 
