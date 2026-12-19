@@ -23,11 +23,11 @@ pub fn list() -> Vec<Value> {
         json!({}),
         vec![],
     );
-    add("browser_tabs","List tabs or open a background tab. Modifying a user's tab requires request with a reason and approval in Firefox.",json!({"action":{"type":"string","enum":["list","new","select","close","request"]},"tab_id":tab,"reason":s,"url":url}),vec!["action"]);
+    add("browser_tabs","List tabs, open a blank or web tab, select, close, request control with a reason, or release your tab to the user without closing it. Set foreground on new only when asked to show it.",json!({"action":{"type":"string","enum":["list","new","select","close","request","release"]},"tab_id":tab,"reason":s,"url":url,"foreground":{"type":"boolean"}}),vec!["action"]);
     add(
         "browser_navigate",
-        "Open a background web page. Specify tab_id to navigate a writable tab.",
-        json!({"url":url,"tab_id":tab}),
+        "Open a page in the background by default. Set foreground=true to show it. Specify tab_id to navigate a writable tab.",
+        json!({"url":url,"tab_id":tab,"foreground":{"type":"boolean"}}),
         vec!["url"],
     );
     add(
@@ -103,6 +103,13 @@ pub fn list() -> Vec<Value> {
         vec!["tab_id", "accept"],
     );
     add("browser_ask_user","Ask for a one-off yes/no decision in the extension popup. Does not grant site or tab access.",json!({"question":s}),vec!["question"]);
+    add(
+        "browser_scroll",
+        "Scroll a writable page or element.",
+        json!({"tab_id":tab,"direction":{"type":"string","enum":["up","down","left","right","top","bottom"]},"target":target,"amount":{"type":"integer","minimum":1,"maximum":10000}}),
+        vec!["tab_id", "direction"],
+    );
+    add("browser_history","Search the last 24 hours of Firefox history for a specific term only on explicit user request. The user must approve each search separately. Returns at most ten titles and sanitized addresses.",json!({"query":{"type":"string","minLength":2,"maxLength":100}}),vec!["query"]);
     add("browser_resume","Read a fresh snapshot after manual intervention. Does not undo a pause or replay a previous action.",json!({"tab_id":tab}),vec!["tab_id"]);
     out
 }
@@ -141,7 +148,15 @@ fn validate(name: &str, a: &Value) -> Result<(), String> {
             }),
             _ => false,
         };
-        if !ok {
+        if !ok
+            || spec["enum"]
+                .as_array()
+                .is_some_and(|choices| !choices.contains(v))
+            || (k == "amount" && v.as_u64().unwrap_or(0) > 10000)
+            || (k == "query"
+                && (!matches!(v.as_str().unwrap_or("").trim().chars().count(), 2..=100)
+                    || v.as_str().unwrap_or("").chars().any(char::is_control)))
+        {
             return Err(format!("Invalid or unexpected argument: {k}"));
         }
     }
@@ -167,17 +182,18 @@ fn command(name: &str, a: &Value, session: &str) -> Result<Value, String> {
     let mut msg = match name {
         "browser_tabs" => match a["action"].as_str() {
             Some("list") => json!({"action":"getTabs"}),
-            Some("new") if a["url"].is_string() => {
+            Some("new") => {
                 json!({"action":"newTab","url":a["url"],"wait":true})
             }
             Some("request") if a["reason"].is_string() => {
                 json!({"action":"requestTab","reason":a["reason"]})
             }
+            Some("release") => json!({"action":"releaseTab"}),
             Some("close") => json!({"action":"closeTab"}),
             Some("select") => json!({"action":"switchTab"}),
             _ => {
                 return Err(
-                    "Choose list, new with url, select, close, or request with reason.".into(),
+                    "Choose list, new, select, close, release, or request with reason.".into(),
                 )
             }
         },
@@ -186,6 +202,10 @@ fn command(name: &str, a: &Value, session: &str) -> Result<Value, String> {
         }
         "browser_snapshot" | "browser_resume" => {
             json!({"action":"getSnapshot","text":true,"maxChars":32000})
+        }
+        "browser_history" => json!({"action":"historySearch","query":a["query"]}),
+        "browser_scroll" => {
+            json!({"action":"scroll","direction":a["direction"],"amount":a["amount"].as_u64().unwrap_or(600)})
         }
         "browser_find" => json!({"action":"find","query":a["text"]}),
         "browser_click" => json!({"action":"click"}),
@@ -207,12 +227,18 @@ fn command(name: &str, a: &Value, session: &str) -> Result<Value, String> {
     };
     if !matches!(
         msg["action"].as_str(),
-        Some("getTabs" | "newTab" | "toolApproval")
+        Some("getTabs" | "newTab" | "toolApproval" | "historySearch")
     ) {
         if !a["tab_id"].is_u64() {
             return Err("A tab_id is required.".into());
         }
         msg["tabId"] = a["tab_id"].clone();
+    }
+    if a["foreground"].is_boolean() {
+        if !matches!(msg["action"].as_str(), Some("newTab" | "navigate")) {
+            return Err("foreground applies only to new tabs and navigation".into());
+        }
+        msg["foreground"] = a["foreground"].clone();
     }
     if a["target"].is_string() {
         msg["selector"] = a["target"].clone()
@@ -226,14 +252,31 @@ fn command(name: &str, a: &Value, session: &str) -> Result<Value, String> {
     msg["includeSnapshot"] = json!(false);
     Ok(msg)
 }
+pub fn connection_status() -> Value {
+    let client = env!("CARGO_PKG_VERSION");
+    match native::request(&json!({"action":"localStatus"})) {
+        Ok(mut response) => {
+            response["clientVersion"] = json!(client);
+            response
+        }
+        Err(e) => {
+            let (code,detail)= match e.kind() {
+                std::io::ErrorKind::NotFound => ("extension_unavailable","Open your normal Firefox profile and enable Bcosn Tab Control. Temporary add-ons must be loaded again after restart."),
+                std::io::ErrorKind::UnexpectedEof | std::io::ErrorKind::PermissionDenied | std::io::ErrorKind::InvalidData =>
+                    ("host_mismatch","The client could not verify the host. Restart the MCP client and Firefox after updating both components."),
+                _ => ("connection_error","Check the toolbar popup and retry the connection.")
+            };
+            json!({"connected":false,"hostVersion":null,"clientVersion":client,"extensionVersion":null,"versionsMatch":null,"code":code,"detail":detail})
+        }
+    }
+}
 pub fn call(name: &str, a: &Value, session: &str) -> Result<Value, String> {
     validate(name, a)?;
     if name == "firefox_start" {
         return start::start().map_err(|e| e.to_string());
     }
     if name == "firefox_status" {
-        return Ok(native::request(&json!({"action":"localStatus"}))
-            .unwrap_or_else(|e| json!({"connected":false,"hostVersion":env!("CARGO_PKG_VERSION"),"extensionVersion":null,"versionsMatch":null,"detail":if e.kind()==std::io::ErrorKind::NotFound { "No active Firefox extension connection. Check Firefox and Bcosn Tab Control.".to_owned() } else { e.to_string() }})));
+        return Ok(connection_status());
     }
     let cmd = command(name, a, session)?;
     native::request(&cmd).map_err(|e| {
@@ -243,6 +286,26 @@ pub fn call(name: &str, a: &Value, session: &str) -> Result<Value, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn desktop_actions() {
+        let blank = command(
+            "browser_tabs",
+            &json!({"action":"new","foreground":true}),
+            "s",
+        )
+        .unwrap();
+        assert_eq!(blank["foreground"], true);
+        assert_eq!(blank["url"], Value::Null);
+        assert!(command("browser_tabs", &json!({"action":"release"}), "s").is_err());
+        assert!(validate("browser_history", &json!({"query":" "})).is_err());
+        assert!(validate("browser_history", &json!({"query":"mozilla","always":true})).is_err());
+        assert!(validate("browser_scroll", &json!({"tab_id":1,"direction":"bad"})).is_err());
+        assert!(validate(
+            "browser_scroll",
+            &json!({"tab_id":1,"direction":"down","amount":10001})
+        )
+        .is_err());
+    }
     #[test]
     fn validation() {
         assert!(validate("browser_navigate", &json!({"url":"javascript:alert(1)"})).is_err());

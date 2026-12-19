@@ -1,46 +1,38 @@
-# Bcosn Tab Control 使用说明
+# Bcosn Tab Control for Firefox 0.11.0
 
-这份 Windows x64 体验包包含 Rust 主机 0.10.2 和 Firefox 扩展 0.10.2。适用于 Firefox 桌面版 142 及以上。用户无需安装 Python、Rust 或 Node.js。当前只支持一个处于连接状态的 Firefox 配置。
+适用于 Windows x64、Firefox 桌面版 142 及以上，以及支持本机 MCP 的 Codex 客户端。独立社区扩展，基于 Kitsune 开发。此版本不含侧聊，不要求安装 Python、Rust 或 Node.js。
 
-## 更新
+## 第一次安装
 
-先退出使用旧主机的 Codex 和 Firefox，再同时更新主机和扩展。主机和扩展从同一份 Cargo.toml 读取发行版本。旧扩展未上报版本时，extensionVersion 和 versionsMatch 为 null。旧的 MCP 进程需重新启动才能使用新版客户端。
+1. 先打开一次 Codex 以生成本机配置，再关闭 Codex。核对 Windows 包的 SHA-256，完整解压到本机。此候选版尚未取得 Mozilla 签名，EXE 也未做 Windows 代码签名。
+2. 在解压后的文件夹打开 PowerShell，运行 `.\setup.ps1`。脚本校验包内文件、安装当前用户的本机程序，注册 Firefox 主机，然后更新 Codex 的 Firefox MCP 段。遇到无法识别的自定义配置会停止。无需管理员权限。
+3. 打开你平时使用的 Firefox 窗口，确认是希望使用的个人配置。在地址栏进入 `about:debugging#/runtime/this-firefox`，点击「临时载入附加组件」，选择脚本输出的 `Firefox-Control-0.11.0.zip`。不要选择完整 Windows 包、GitHub 源码包或审核源码包。
+4. 将 Bcosn Tab Control 固定到工具栏，点图标查看连接状态。已连接表示当前配置的扩展和 Windows 主机完成握手。首次安装或升级后，请重新打开 Codex，开始新会话。
+5. 试说“用 Firefox 打开维基百科，让我看到这个页面”。核对授权提示中的网址，选择「本次会话」即可继续。若 Firefox 未在前台，点工具栏数字角标处理请求。
 
-清单构建需要 Python 3.11 或更高版本。此包不包含本机专用的 web-ext 测试启动器。
+Firefox 正式版重启会移除临时扩展。再次使用时只需重复第 3 步。此包不关闭签名检查、不导入个人配置、不启用调试服务，不会自动创建另一个测试浏览器。正式持久安装需要 Mozilla 签名版 XPI。
 
-## 在新电脑安装
+## 日常操作
 
-1. 首次运行本地 Codex 生成配置文件，关闭 Codex。将整个安装包解压。检查程序来源及校验值。EXE 尚未进行 Windows 代码签名。
-2. 在解压目录内的 PowerShell 里执行下面两条命令。第一条安装本机程序并登记 Firefox 主机，第二条为本地 Codex 添加 firefox MCP 服务。如果已存在不兼容的自定义配置，脚本会停止。
-3. 打开日常使用的 Firefox，进入 `about:debugging#/runtime/this-firefox`，点击「临时载入附加组件」，选择解压目录内的 **Firefox-Control-0.10.2.zip**。请勿把整个 Windows 安装包当作扩展。当前未取得 Mozilla 签名，重启浏览器后需要重新临时加载。
-4. 将扩展固定在工具栏。打开本地 Codex 新会话，使用 Firefox MCP。扩展弹窗的“已连接”只表示已连接本机程序。
+- **当前配置**　复用正在连接的 Firefox 配置内的网站登录状态。一次只支持一个已连接的配置。不同容器或隐私窗口可能使用不同的登录状态。不要用旧的 Firefox-Test.cmd 验收日常配置。
+- **网站授权**　拒绝会结束本次请求。「本次会话」仅限当前 MCP 进程，断开或暂停后清除。它不等同于桌面客户端内部的聊天 ID。「始终允许」在本机按协议、主机和端口保存。禁止列表覆盖子域名并优先于所有允许规则。开启「始终允许访问所有网站」会跳过未屏蔽网站的访问提示，请谨慎使用。
+- **标签页**　默认后台打开，同一会话的新标签在支持的 Firefox 窗口内分组。需要展示时可要求前台打开。已有标签页默认只读，接管需单独确认。点击「收回控制」可以立即归还。齿轮中「保留」会解除受控状态，避免闲置清理将它关闭。手动批量清理保留接管页与固定页。
+- **工具权限**　点击齿轮 → 网站与工具权限。可管理允许和禁止规则、调整操作确认、切换浅色或深色、关闭自动弹出。网站和接管请求最多等待 45 秒，普通操作确认等待 35 秒。超时后不会重放操作。暂停会取消等待中的请求，并收回临时权限。已经开始的操作可能完成。
+- **历史查询**　仅在你明确要求时使用。每次须进入设置核对关键词并单独批准，Firefox 可能另行提示授予可选的历史权限。只返回最近 24 小时的最多 10 个匹配结果，过滤禁止域名、参数和片段。查询结束时扩展会请求释放历史权限。没有永久授权历史搜索的入口。
 
-```powershell
-.\install-host.ps1
-.\install-codex.ps1
-```
+## 隐私与连接
 
-## 试用
+列出标签时可在网站授权前看到标题和网址路径。网页文字、表单状态、操作结果、历史结果和截图可能经客户端提交给模型服务。扩展没有 cookies 权限，也没有读取密码库的工具。已识别的密码框和验证码字段会被遮蔽，仍请避开敏感网页。截图可能含有可见的敏感内容。
 
-可以在 Codex 里说“用 Firefox MCP 在后台打开 https://example.org/ ，读取页面标题，不要切换我的当前标签页”。看到扩展角标时点开工具栏图标，选择允许一次、允许此网站或拒绝。允许一次仅对本次操作有效。后续读取可能再次询问。要写入原有标签，需另外批准接管。
-
-扩展设置在齿轮里。可暂停控制、移除站点授权、限制网站、查看并关闭助手新开的标签页。已开始的操作可能完成。0.10.2 可选浅色、深色或跟随系统。
-
-## 数据和安全
-
-标签页列表可能在逐站授权前暴露标题和网址路径。网页文本、表单内容、截图和交互结果可经本机程序传给 Codex，继而发送给模型服务。请避免在密码、支付和其他敏感页面上使用。没有侧聊、第三方模型供应商选择器或通用代码执行工具。本地运行程序的其他客户端也可发起请求。原有站点登录状态通过当前 Firefox 配置使用，无需导出 Cookie。
-
-## 核对与移除
-
-在 PowerShell 中运行以下命令可检查本机连接。查看 hostVersion、extensionVersion 和 versionsMatch，断开时后两者为 null。
+本机端使用专用的 Native Messaging 主机和命名管道。与当前用户同权限、能运行本机主机程序的其他软件也可能发起 MCP 请求。请只在受信任的电脑上使用。
 
 ```powershell
-$dir=Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Codex\FirefoxControl'
+$dir = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Codex\FirefoxControl\desktop'
 & (Join-Path $dir 'firefox-codex.exe') --status
 ```
 
-如果显示未连接，确认扩展在当前配置中已加载、程序已登记且没有其他 Firefox 配置占用连接。等待约 15 秒让它重试。使用临时扩展时，重启 Firefox 需要重新临时加载。
+连接后检查 `connected`、`versionsMatch` 和 `paused`。正常值依次为 true、true、false。`clientVersion` 是 MCP 客户端程序版本，`hostVersion` 与 `extensionVersion` 分别为连接主机和扩展上报版本。断开后未验证的字段显示 null。如果旧会话仍报告旧的主机版本或 `failed to fill whole buffer`，请完全退出旧 Codex 客户端后重新打开。
 
-卸载时先在 Firefox 中移除扩展，关闭本地 Codex，移除配置中的 `[mcp_servers.firefox]` 段。若此前有旧版安装，安装目录中的 previous-firefox-mcp.toml 可能保存了上一份 Firefox 配置。核对后再清理当前用户注册项 `Software\Mozilla\NativeMessagingHosts\io.github.bcosn.firefox_control` 以及上述安装目录。不要删除 Firefox 的个人配置文件。
+## 移除
 
-这是基于 Kitsune 的独立社区分支。旧版 GitHub 0.9.2 使用 Python 桥接，不能与此包混用。
+从 Firefox 移除扩展并关闭使用中的 Codex 客户端。确认 `[mcp_servers.firefox]` 指向上述 desktop 目录后移除该配置段，或恢复该目录下的上一版 Firefox 配置段备份。当前用户的注册表项为 `Software\Mozilla\NativeMessagingHosts\io.github.bcosn.firefox_control_v2`。确认指向本包的主机清单后再移除注册项和本包文件。保留 Firefox 个人配置。

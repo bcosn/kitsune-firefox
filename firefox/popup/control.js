@@ -1,108 +1,241 @@
 (() => {
-  const $ = id => document.getElementById(id);
-  const rpc = (action, fields={}) => browser.runtime.sendMessage({action,...fields});
-  const zh = browser.i18n.getUILanguage().startsWith('zh');
-  const card = $('status');
-  const gear = $('gear');
-  const controls = $('controls');
-  const appearance = $('appearance');
-  const applyTheme = value => {
-    const mode = ['system','light','dark'].includes(value) ? value : 'light';
-    document.documentElement.style.colorScheme=mode==='system'?'light dark':mode;
-    appearance.value=mode;
+  const {$,t,localize,labels,rpc,el,button,failure,notify,version,tools}=ui;
+  localize(labels);
+  $('version').textContent=t('Version v','版本 v')+version;
+  $('status').textContent=t('Connecting…','连接中…');
+  const actionNames={
+    newTab:t('Open a new tab','在新标签页中打开'),navigate:t('Navigate this tab','在当前标签页打开'),
+    getSnapshot:t('Read a page','读取页面'),find:t('Find elements','查找元素'),
+    click:t('Click an element','点击元素'),fill:t('Enter text','输入文字'),formFill:t('Fill a form','填写表单'),
+    keypress:t('Press a key','模拟按键'),screenshot:t('Take a screenshot','截取页面图像'),
+    switchTab:t('Show this tab','显示此标签页'),goBack:t('Go back','返回上一页'),
+    scroll:t('Scroll the page','滚动页面'),hover:t('Hover over an element','悬停元素'),
+    selectOption:t('Choose an option','选择选项'),requestTab:t('Access an existing tab','访问已有标签页'),
+    waitForElement:t('Wait for content','等待网页内容'),handleDialog:t('Handle a dialog','处理对话框')
   };
-  let changed=false;
-  browser.storage.local.get('appearance').then(prefs=>{if (!changed) applyTheme(prefs.appearance);});
-  appearance.onchange=async()=>{
-    changed=true;
-    applyTheme(appearance.value);
-    await browser.storage.local.set({appearance:appearance.value});
-  };
-  const create = (tag,text,cls='') => {
-    const element = document.createElement(tag);
-    element.className=cls;
-    element.textContent=text;
-    return element;
-  };
-  const action = (text,fn,cls='') => {
-    const b = create('button',text,cls);
-    b.onclick=async()=>{
-      b.disabled=true;
-      try { await fn(); await update(); }
-      catch { $('result').hidden=false; $('result').textContent='操作失败，请重试。'; }
-      finally { b.disabled=false; }
-    };
-    return b;
-  };
-  const version=browser.runtime.getManifest().version;
-  $('version').textContent=(zh?'版本 v':'Version v')+version;
-  if(zh) $('learn').textContent='了解更多';
-  $('settings').onclick=()=>browser.runtime.openOptionsPage();
-  gear.onclick=()=>{
-    controls.hidden=!controls.hidden;
-    $('details').scrollTop=0;
-    gear.setAttribute('aria-expanded',String(!controls.hidden));
-    update();
-  };
+  let current=null, fetching=false, refreshAgain=false;
+  const revoke=t('Take back','收回控制');
+  const decline=t('Decline','拒绝');
+  const session=t('This session','本次会话');
+  const yes=t('Allow once','允许一次');
+  const stale=t('This request has ended.','此请求已结束。');
+  const settings=() => browser.runtime.openOptionsPage();
+  function switchView(controls) {
+    $('home').hidden=controls;
+    $('controls').hidden=!controls;
+    $('controls').scrollTop=0;
+    $('gear').setAttribute('aria-expanded',String(controls));
+    $(controls?'back':'gear').focus({preventScroll:true});
+    refresh();
+  }
+  $('gear').onclick=()=>switchView(true);
+  $('back').onclick=()=>switchView(false);
+  $('settings').onclick=settings;
   document.addEventListener('keydown',e=>{
-    if(e.key==='Escape'&&!controls.hidden) {e.preventDefault(); gear.click();}
-  });
-  function showSite(request) {
-    const box = create('div','','handoff');
-    const choices = create('div','','actions');
-    for (const [id,label] of [['deny','拒绝'],['once','允许一次'],['site','允许此网站']]) {
-      choices.append(action(label,()=>rpc('decideSite',{id:request.id,choice:id}),
-        id==='site'?'button':'button button-text'));
+    if (e.key==='Escape' && !$('controls').hidden) {
+      e.preventDefault();
+      switchView(false);
     }
-    const actions = {
-      newTab:'在新标签页打开网站',navigate:'打开网页',createWindow:'在新窗口打开网站',
-      getSnapshot:'读取网页结构',getPageText:'读取网页文字',getPageInfo:'读取页面信息',
-      find:'查找网页内容',click:'点击页面元素',type:'输入文字',fill:'填写表单',formFill:'填写表单',
-      pressKey:'模拟按键',keypress:'模拟按键',takeScreenshot:'截取页面图像',screenshot:'截取页面图像',
-      switchTab:'切换标签页',goBack:'返回上一页',reloadTabBrowser:'重新载入',scroll:'滚动页面'
-    };
-    const title=Object.hasOwn(actions,request.action)?actions[request.action]:'操作网页（'+request.action+'）';
-    box.append(create('p','Codex 请求'+title), create('h3',request.site),
-      create('p','请在 45 秒内选择。网页内容可能经本机 Codex 发送给模型。'),choices);
-    return box;
+  });
+  $('recover').onclick=async()=>{
+    if (current?.paused) return pause(false);
+    $('recover').disabled=true;
+    try { await rpc('retryConnection'); await refresh(); }
+    catch {failure();}
+    finally {$('recover').disabled=false;}
+  };
+  async function pause(paused) {
+    $('pause-switch').disabled=true;
+    try {await rpc('setPaused',{paused});}
+    catch {failure();}
+    finally {await refresh();$('pause-switch').disabled=false;}
   }
-  let lastView='';
-  async function update() {
-    const [status,details] = await Promise.all([rpc('popupStatus'),rpc('controlStatus')]);
-    const isPaused=details.paused;
-    const ok=status.connected;
-    card.className='connection '+(isPaused?'paused-indicator':ok?'connected':'disconnected');
-    card.textContent=isPaused?(zh?'已暂停':'Paused'):ok?(zh?'已连接':'Connected'):(zh?'未连接':'Disconnected');
-    card.title=zh?'显示与本机 Rust 程序的连接状态':'Local native host status';
-    $('description').textContent=ok&&!isPaused?
-      (zh?'使用 Codex 控制 Firefox。':'Control Firefox with Codex.'):
-      isPaused?(zh?'在设置中恢复控制。':'Resume control in settings.'):
-      (zh?'未找到本机程序。请检查 Rust 主机安装。':'Check the local Firefox native host installation.');
-    if(!$('pause-switch').disabled && $('pause-switch').checked!==isPaused) await showPaused();
-    const token=JSON.stringify(details);
-    if (lastView===token) return;
-    lastView=token;
-    const latest=details.requests.at(-1)?.id;
-    if (latest && $('websites').dataset.last!==String(latest)) $('details').scrollTop=0;
-    $('websites').dataset.last=String(latest || '');
-    $('websites').replaceChildren(...details.requests.map(showSite));
-    $('targets').replaceChildren(...details.tabs.map(t=>{
-      const b=action(t.title||t.site||'Firefox',async()=>{
-        const tab=await browser.tabs.update(t.id,{active:true});
-        await browser.windows.update(tab.windowId,{focused:true});
-      });
-      b.title=t.site || '';
-      return b;
-    }));
-    const rows=details.sites.map(site=>{
-      const row=create('div','','row');
-      row.append(create('span',site),action('移除',()=>rpc('forgetSite',{site})));
-      return row;
+  $('pause-switch').onchange=e=>pause(e.target.checked);
+  for (const n of [0,5,15,30,60,120,240]) {
+    const label=!n?t('Never','从不'):n<60?n+t(' min',' 分钟'):(n/60)+t(' hr',' 小时');
+    $('idle').append(new Option(label,String(n)));
+  }
+  browser.storage.local.get('agentTabIdleMinutes').then(s=>{$('idle').value=String(s.agentTabIdleMinutes??5);});
+  $('idle').onchange=()=>browser.storage.local.set({agentTabIdleMinutes:Number($('idle').value)}).catch(failure);
+  const close=$('close-all');
+  let armed=false,armTimer;
+  close.onclick=async()=>{
+    if (!armed) {
+      armed=true;
+      close.textContent=t('Confirm close · pinned tabs stay','确认关闭，保留已固定的标签页');
+      armTimer=setTimeout(()=>{armed=false;close.textContent=labels.closeAll;},4000);
+      return;
+    }
+    clearTimeout(armTimer);
+    armed=false;
+    close.disabled=true;
+    try {
+      const {closed}=await rpc('closeAgentTabs');
+      notify(t('Tabs closed: ','已关闭标签页数量　')+closed);
+    } catch { failure(); }
+    finally {close.textContent=labels.closeAll;refresh();}
+  };
+  function promptCard(kind,title,detail,expires) {
+    const card=el('section','','handoff');
+    const top=el('div','','row');
+    top.append(el('span',kind));
+    if (expires) {
+      const timer=el('time');
+      timer.dataset.until=String(expires);
+      top.append(timer);
+    }
+    const h=el('h3',title);
+    h.dir='auto';
+    card.append(top,h);
+    if (detail) {
+      const info=el('p',detail);
+      info.dir='auto';
+      card.append(info);
+    }
+    return card;
+  }
+  function choices(card,items) {
+    const row=el('div','','actions');
+    for (const [label,handler,style,value] of items) {
+      const b=button(label,async()=>{
+        for (const child of row.children) child.disabled=true;
+        try {
+          const answer=await handler();
+          if (answer?.ok===false) notify(stale);
+        } finally {
+          for (const child of row.children) child.disabled=false;
+          await refresh();
+        }
+      },style);
+      b.dataset.choice=value;
+      row.append(b);
+    }
+    card.append(row);
+    return card;
+  }
+  function siteRequest(r) {
+    const history=r.action==='historySearch';
+    const card=promptCard(history?t('Search browsing history','搜索浏览历史'):actionNames[r.action]||t('Use website','使用网站'),
+      history?r.query:r.site,history?t('Review this search in Settings. Access is for one search only.','请在设置中核对搜索内容。仅授权这一次查询。'):
+      t('Allow Codex to use this site? Page content may be sent to your model.','允许 Codex 使用此网站吗？内容可能发送给模型。'),r.expires);
+    const decide=choice=>()=>rpc('decideSite',{id:r.id,choice});
+    const items=[[decline,decide('deny'),'','deny']];
+    if (history) items.push([t('Review search','查看查询'),settings,'primary','review']);
+    else items.push([session,decide('session'),'secondary','session'],
+      [t('Always allow','始终允许'),decide('site'),'primary','site']);
+    return choices(card,items);
+  }
+  function handoffRequest(r) {
+    const card=promptCard(t('Control this tab?','允许接管此标签页吗？'),r.title||r.url,r.reason,r.expires);
+    card.append(el('p',r.url));
+    const decide=decision=>()=>rpc('handoffDecision',{id:r.id,decision});
+    return choices(card,[[decline,decide('decline'),'secondary','decline'],
+      [t('Hand over','允许接管'),decide('approve'),'primary','approve']]);
+  }
+  function toolRequest(r) {
+    const question=r.tool==='browser_ask_user';
+    const card=promptCard(t('Confirm action','确认操作'),tools[r.tool]||r.tool,r.summary,r.expires);
+    card.dataset.tool=r.tool;
+    const decide=decision=>()=>rpc('toolApprovalDecision',{id:r.id,decision});
+    const items=[[decline,decide('decline'),'','decline'],[yes,decide('once'),question?'primary':'secondary','once']];
+    if (!question) items.push([session,decide('session'),'primary','session']);
+    return choices(card,items);
+  }
+  function release(id) {
+    return async()=>{await rpc('releaseControl',{tabId:id});await refresh();};
+  }
+  function granted(r) {
+    const row=el('div','','row grant');
+    row.append(el('span',r.title||r.url),button(revoke,release(r.tabId),'secondary'));
+    return row;
+  }
+  function target(r) {
+    const row=el('div','','row');
+    const open=button(r.title||r.site||'Firefox',async()=>{
+      const tab=await browser.tabs.update(r.id,{active:true});
+      await browser.windows.update(tab.windowId,{focused:true});
     });
-    $('sites').replaceChildren(...(rows.length?rows:[create('p','首次使用时询问')]));
+    open.title=r.site||'';
+    row.append(open,button(r.handoff?revoke:t('Keep','保留'),release(r.id)));
+    return row;
   }
-  const refresh=()=>update().catch(()=>{card.textContent=zh?'连接中':'Connecting…';card.className='connection';});
-  $('pause-switch').addEventListener('change',()=>setTimeout(refresh,120));
+  const keys=new Map();
+  function list(id,items,render) {
+    const key=JSON.stringify(items);
+    if (keys.get(id)===key) return;
+    const nodes=items.map(render);
+    $(id).replaceChildren(...nodes);
+    keys.set(id,key);
+  }
+  function countdown() {
+    for (const node of document.querySelectorAll('time[data-until]')) {
+      const remaining=Math.max(0,Math.ceil((Number(node.dataset.until)-Date.now())/1000));
+      node.textContent=remaining+t('s',' 秒');
+      node.classList.toggle('urgent',remaining<=10);
+      if (!remaining) {
+        for (const b of node.closest('.handoff').querySelectorAll('button')) b.disabled=true;
+        node.textContent=t('Expired','已过期');
+      }
+    }
+  }
+  function render(s) {
+    const {paused,connected,hostVersion,reason,requests,handoffs,tabs}=s;
+    const mismatch=connected && hostVersion && hostVersion!==version;
+    const status=$('status'), recover=$('recover');
+    const state=paused?'paused':mismatch?'mismatch':connected?'connected':'disconnected';
+    status.className='pill '+state;
+    status.title=labels.native+' · '+(hostVersion||'—');
+    status.textContent=paused?t('Paused','已暂停'):mismatch?t('Update required','版本不一致'):
+      connected?t('Connected','已连接'):t('Disconnected','未连接');
+    $('description').textContent=paused?t('Browser control is paused.','浏览器控制已暂停。'):
+      mismatch?t('Update the extension and local host together.','请同步更新扩展和本机程序。'):
+      connected?t('Control Firefox with Codex.','使用 Codex 控制 Firefox。'):
+      reason==='profile_busy'?t('Another Firefox profile may be connected.','其他 Firefox 配置可能已占用连接。'):
+      t('Check that the local host is installed.','请检查本机程序是否已安装。');
+    recover.hidden=connected&&!paused;
+    recover.textContent=paused?t('Resume','恢复控制'):t('Retry','重试');
+    const previous=current?.requests?.length || current?.tools?.length || current?.handoffs.requests.length;
+    current=s;
+    if ((requests.length||s.tools.length||handoffs.requests.length) && !previous && !$('controls').hidden)
+      switchView(false);
+    list('websites',requests,siteRequest);
+    list('handoffs',handoffs.requests,handoffRequest);
+    list('tool-approvals',s.tools,toolRequest);
+    list('granted',handoffs.tabs,granted);
+    countdown();
+    if ($('controls').hidden) return;
+    $('pause-switch').checked=paused;
+    $('pause-switch').disabled=false;
+    list('targets',tabs,target);
+    $('count').textContent=String(tabs.length);
+    const ids=tabs.filter(r=>!r.handoff&&!r.pinned).map(r=>r.id).join(',');
+    if (close.dataset.tabs!==ids) {
+      clearTimeout(armTimer);
+      close.textContent=labels.closeAll;
+      armed=false;
+      close.dataset.tabs=ids;
+    }
+    close.disabled=!ids;
+    $('native').textContent=hostVersion?'v'+hostVersion:'—';
+    $('calls').textContent=connected?String(s.calls??0):'—';
+    const sec=Math.floor((Date.now()-s.lastActivity)/1000);
+    $('last-active').textContent=!s.lastActivity?'—':sec<10?t('Just now','刚刚'):
+      sec<60?sec+t('s ago',' 秒前'):sec<3600?Math.floor(sec/60)+t(' min ago',' 分钟前'):Math.floor(sec/3600)+t(' hr ago',' 小时前');
+  }
+  async function refresh() {
+    if (fetching) {refreshAgain=true;return;}
+    fetching=true;
+    try {render(await rpc('controlStatus',{withTabs:!$('controls').hidden}));}
+    catch {
+      $('status').className='pill';
+      $('status').textContent=t('Disconnected','未连接');
+      $('description').textContent=t('Reopen the extension to reconnect.','请重新打开扩展以恢复连接。');
+      for (const id of ['websites','handoffs','tool-approvals','granted','targets']) list(id,[],()=>{});
+    } finally {
+      fetching=false;
+      if (refreshAgain) {refreshAgain=false;refresh();}
+    }
+  }
   refresh();
-  setInterval(refresh,750);
+  setInterval(refresh,600);
 })();

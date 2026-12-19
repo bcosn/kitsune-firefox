@@ -1,27 +1,82 @@
 <!doctype html>
-<html lang="zh-CN">
+<html lang="en">
 <head>
   <meta charset="utf-8">
-  <title>Bcosn Tab Control · 网站和工具权限</title>
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Bcosn Tab Control · Firefox</title>
+  <link rel="stylesheet" href="../ui.css">
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
-  <h2>数据如何使用</h2>
-  <p>这是基于 Kitsune 的独立社区扩展，与 OpenAI 和 Mozilla 无隶属关系。标签页标题、网址、网页文字、表单内容、操作结果和截图可能经本机桥接服务交给 Codex，再由客户端发送给模型服务。页面内容可能包含个人信息。请避免在敏感页面使用。</p>
-  <p>网站授权、禁止访问的域名和工具设置保存在本机。可在扩展齿轮中移除授权或暂停控制。暂停会阻止新操作，已开始的操作可能完成。禁用扩展可断开连接。已交给客户端的数据由该客户端的保留设置管理。</p>
-  <h2>网站访问</h2>
-  <p>每行输入一个禁止访问的域名，包含其子域名。保存后限制助手导航和主要读页操作。你仍可自行浏览。列出标签页时，标题和地址仍可能可见。</p>
-  <textarea id="denied-domains" rows="4" spellcheck="false" aria-label="禁止访问的域名" placeholder="example.org"></textarea>
-  <p><button id="denied-domains-save">保存网站设置</button> <span id="denied-domains-saved" role="status"></span></p>
-  <p id="bridge-domains"></p>
-  <h2>后台标签页</h2>
-  <label><input type="checkbox" id="group-agent-tabs">自动将助手打开的标签页折叠到同一个组</label>
-  <p id="group-agent-tabs-hint" hidden></p>
-  <h2>调用前确认</h2>
-  <p>勾选的工具在执行前会请求授权。此处列出 Kitsune 的工具名称，本地 Codex 只能调用配置中启用的工具。</p>
-  <p><button id="approval-defaults">恢复默认</button> <button id="approval-none">取消全部勾选</button> <span id="approval-saved" role="status"></span></p>
-  <div id="approval-tools"></div>
+  <main>
+    <header>
+      <div class="wordmark"><svg width="27" height="27" viewBox="0 0 26 26" class="mark" aria-hidden="true">
+        <path d="M5.8 7.7a5 5 0 0 1 8.5-3.4 5 5 0 0 1 7 5.2 5 5 0 0 1-.8 8.4 5.1 5.1 0 0 1-8.5 3.9 5.1 5.1 0 0 1-7.1-5.4 5.1 5.1 0 0 1 .9-8.7Z"/>
+        <path d="m9 10.1 2.2 2.9L9 15.9m5.7-.1h3.2"/></svg>Codex</div>
+      <span id="version"></span>
+    </header>
+    <section id="history" hidden aria-live="polite">
+      <h2 data-i="history"></h2><h3 id="query" dir="auto"></h3>
+      <p data-i="historyInfo"></p>
+      <div class="actions"><button id="decline" class="secondary" data-i="decline"></button><button id="allow" class="primary" data-i="allowOnce"></button></div>
+    </section>
+    <h1 data-i="title"></h1>
+    <p class="intro" data-i="subtitle"></p>
+    <section>
+      <h2 data-i="browser"></h2>
+      <div class="row"><label for="pause-switch" data-i="pause"></label><input id="pause-switch" type="checkbox" role="switch" disabled></div>
+      <div class="row"><label for="appearance" data-i="appearance"></label><select id="appearance">
+        <option value="system" data-i="system"></option><option value="light" data-i="light"></option><option value="dark" data-i="dark"></option>
+      </select></div>
+      <div class="row"><label for="group-agent-tabs" data-i="groups"></label><input type="checkbox" role="switch" id="group-agent-tabs"></div>
+      <div class="row"><label for="show-requests" data-i="showRequests"></label><input type="checkbox" role="switch" id="show-requests"></div>
+    </section>
+    <section>
+      <h2 data-i="sites"></h2>
+      <p data-i="ruleIntro"></p>
+      <div class="row"><label for="all" data-i="allowAll"></label><input type="checkbox" role="switch" id="all" disabled></div>
+      <p id="warning" class="warning" data-i="risk" hidden></p>
+      <div class="tabs" role="tablist" data-label="sites">
+        <button id="allowed" role="tab" aria-selected="true" aria-controls="list" data-i="allowed"></button>
+        <button id="blocked" role="tab" aria-selected="false" aria-controls="list" data-i="blocked"></button>
+        <button id="session" role="tab" aria-selected="false" aria-controls="list" data-i="session"></button>
+      </div>
+      <div id="list" role="tabpanel" aria-labelledby="allowed">
+        <p id="hint"></p>
+        <form id="add-site">
+          <input type="text" spellcheck="false" autocomplete="off" id="site" maxlength="300" required data-label="address" aria-describedby="hint error">
+          <button type="submit" class="primary" data-i="add"></button>
+        </form>
+        <p id="error" role="alert" hidden></p>
+        <div id="entries"></div>
+      </div>
+    </section>
+    <section>
+      <div class="row"><h2 data-i="tools"></h2><button id="reset" class="secondary" data-i="reset"></button></div>
+      <p data-i="toolIntro"></p>
+      <div id="approval-tools"></div>
+    </section>
+    <section class="privacy">
+      <h2 data-i="privacy"></h2>
+      <p data-i="privacyInfo"></p><p data-i="privacyLocal"></p>
+      <div class="row"><span data-i="native"></span><span id="native">—</span></div>
+      <div class="row"><span data-i="installType"></span><span id="install-type">—</span></div>
+      <p data-i="footer"></p>
+      <a href="https://github.com/bcosn/kitsune-firefox#readme" target="_blank" rel="noreferrer" data-i="learn"></a>
+    </section>
+  </main>
+  <dialog id="confirm">
+    <h2 data-i="confirmTitle"></h2>
+    <p data-i="risk"></p>
+    <form method="dialog" class="actions">
+      <button value="cancel" class="secondary" autofocus data-i="cancel"></button>
+      <button value="confirm" class="primary danger" data-i="confirm"></button>
+    </form>
+  </dialog>
+  <div id="result" role="status" hidden></div>
   <script src="../background/tool-approvals.js"></script>
+  <script src="../ui.js"></script>
   <script src="options.js"></script>
 </body>
 </html>

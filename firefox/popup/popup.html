@@ -2,70 +2,65 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="color-scheme" content="light">
+  <meta name="color-scheme" content="light dark">
   <title>Bcosn Tab Control · Codex</title>
+  <link rel="stylesheet" href="../ui.css">
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <header title="Bcosn Tab Control · 独立社区扩展">
-    <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
-      <path d="M6 6C7 2.8 11.3 1 14.4 3.8c3.7-1.5 7.6 1.2 7.3 5.3 3.2 2.5 2.8 7.3-.7 9.2-.9 3.8-5.1 5.6-8.4 3.7-3.6 1.5-7.4-1.1-7.6-4.8-3.7-2-4-7.7-.4-9.7L6 6Z"/>
-      <path d="m8.6 10 2.2 3-2.2 3m5.3.2h3.6"/>
-    </svg>
-    <h1>Codex</h1>
-  </header>
-  <main>
-    <div class="row">
-      <span id="status" class="connection" role="status">Connecting…</span>
-      <span id="connection" hidden></span>
-      <button id="gear" title="设置" aria-label="设置" aria-expanded="false">
-        <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linejoin="round" aria-hidden="true">
-          <path d="m9.2 3 .7-1h4.2l.8 2.5 2.1 1.2 2.6-.5 2.1 3.6-1.8 2v2.4l1.8 2-2.1 3.6-2.6-.5-2.1 1.2-.8 2.5H9.9l-.8-2.5L7 18.3l-2.6.5-2.1-3.6 1.8-2v-2.4l-1.8-2 2.1-3.6 2.6.5 2.1-1.2Z"/><circle cx="12" cy="12" r="3.1"/>
-        </svg>
-      </button>
-    </div>
-    <p id="intro"><span id="description">Control Firefox with Codex.</span> <a target="_blank" rel="noopener noreferrer" href="https://github.com/bcosn/kitsune-firefox#readme" id="learn">Learn more</a></p>
-    <div id="version"></div>
-    <div id="details">
-    <div id="requests" aria-live="polite">
-      <section id="websites"></section><section id="handoffs"></section>
-      <section id="tool-approvals"></section><section id="helper-approvals"></section><section id="sign-ins"></section>
-    </div>
-    <p id="result" role="status" hidden></p>
-    <aside id="controls" hidden>
-      <div class="row"><label for="appearance">外观</label>
-        <select id="appearance">
-          <option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option>
-        </select>
+  <div id="home">
+    <header class="brand" title="Bcosn Tab Control · Community extension">
+      <svg width="26" height="26" viewBox="0 0 26 26" class="mark" aria-hidden="true">
+        <path d="M5.8 7.7a5 5 0 0 1 8.5-3.4 5 5 0 0 1 7 5.2 5 5 0 0 1-.8 8.4 5.1 5.1 0 0 1-8.5 3.9 5.1 5.1 0 0 1-7.1-5.4 5.1 5.1 0 0 1 .9-8.7Z"/>
+        <path d="m9 10.1 2.2 2.9L9 15.9m5.7-.1h3.2"/>
+      </svg>
+      <h1>Codex</h1>
+    </header>
+    <main>
+      <div class="row status-row">
+        <span id="status" class="pill" role="status"></span>
+        <button id="gear" class="icon" data-label="settings" aria-controls="controls" aria-expanded="false">
+          <svg width="16" height="16" viewBox="0 0 24 24" aria-hidden="true">
+            <path d="M10.5 3.1a2 2 0 0 1 3 0l.9 1.3 2 .9 1.7-.1a1.8 1.8 0 0 1 1.7 1l1.1 1.9a1.8 1.8 0 0 1-.1 2L19.5 12l1.3 1.9a1.8 1.8 0 0 1 .1 2l-1.1 1.9a1.8 1.8 0 0 1-1.7 1l-1.7-.1-2 .9-.9 1.3a2 2 0 0 1-3 0l-.9-1.3-2-.9-1.7.1a1.8 1.8 0 0 1-1.7-1l-1.1-1.9a1.8 1.8 0 0 1 .1-2L4.5 12l-1.3-1.9a1.8 1.8 0 0 1-.1-2l1.1-1.9a1.8 1.8 0 0 1 1.7-1l1.7.1 2-.9Z"/>
+            <circle cx="12" cy="12" r="3.2"/>
+          </svg>
+        </button>
       </div>
-      <section id="pause">
-        <div class="row"><label for="pause-switch">暂停浏览器控制</label><input id="pause-switch" type="checkbox" role="switch" disabled></div>
-        <p id="pause-note"></p>
-      </section>
-      <div class="row">工具调用<span id="calls">—</span></div>
-      <div class="row">上次活动<span id="last-active">—</span></div>
-      <p id="usage-note"></p>
-      <section>
-        <div class="row">受控标签页<span id="count">—</span></div>
-        <div id="targets"></div>
-        <div class="row"><label for="idle">闲置后关闭</label>
-          <select id="idle">
-            <option value="0">从不</option><option value="5">5 分钟</option><option value="15">15 分钟</option>
-            <option value="30">30 分钟</option><option value="60">1 小时</option><option value="120">2 小时</option><option value="240">4 小时</option>
-          </select>
-        </div>
-        <button id="close-all" disabled>关闭助手新开的标签页</button>
-      </section>
-      <section>
-        <div class="row">始终允许的网站</div>
-        <div id="sites"></div>
-        <button id="settings">管理网站和工具权限 ↗</button>
-      </section>
-      <p>Bcosn Tab Control · 基于 Kitsune 的独立社区扩展。网站内容可能经本机桥接服务发送给模型。请在权限设置中查看详情。</p>
-    </aside>
+      <p id="intro"><span id="description"></span> <a target="_blank" rel="noopener noreferrer" href="https://github.com/bcosn/kitsune-firefox#readme" id="learn" data-i="learn"></a></p>
+      <div class="row"><span id="version"></span><button id="recover" hidden></button></div>
+      <div id="requests" aria-live="polite"><section id="websites"></section><section id="handoffs"></section><section id="tool-approvals"></section></div>
+      <div id="granted"></div>
+    </main>
+  </div>
+  <section id="controls" hidden>
+    <div class="nav">
+      <button id="back" class="icon" data-label="back">
+        <svg width="18" height="18" viewBox="0 0 24 24" aria-hidden="true"><path d="m10 5-7 7 7 7m-6-7h17"/></svg>
+      </button>
+      <h2 data-i="settings"></h2>
     </div>
-  </main>
-  <script src="popup.js"></script>
+    <section class="panel">
+      <div class="row"><label for="pause-switch" data-i="pause"></label><input type="checkbox" role="switch" id="pause-switch" disabled></div>
+      <div class="row"><label for="appearance" data-i="appearance"></label>
+        <select id="appearance"><option value="system" data-i="system"></option><option value="light" data-i="light"></option><option value="dark" data-i="dark"></option></select>
+      </div>
+      <button class="row link" id="settings"><span data-i="permissions"></span><span aria-hidden="true">↗</span></button>
+    </section>
+    <section class="panel">
+      <div class="row"><h3 data-i="tabs"></h3><span id="count"></span></div>
+      <div id="targets"></div>
+      <div class="row"><label for="idle" data-i="idle"></label><select id="idle"></select></div>
+      <button class="row link" id="close-all" disabled data-i="closeAll"></button>
+    </section>
+    <section class="panel">
+      <div class="row"><span data-i="native"></span><span id="native"></span></div>
+      <div class="row"><span data-i="calls"></span><span id="calls"></span></div>
+      <div class="row"><span data-i="lastActive"></span><span id="last-active"></span></div>
+    </section>
+    <p class="foot" data-i="footer"></p>
+  </section>
+  <p id="result" role="status" hidden></p>
+  <script src="../ui.js"></script>
   <script src="control.js"></script>
 </body>
 </html>

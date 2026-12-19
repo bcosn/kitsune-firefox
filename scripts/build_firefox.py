@@ -43,7 +43,13 @@ def package():
         unused = {"cookies", "browsingData", "clipboardRead", "clipboardWrite", "downloads", "theme"}
         manifest["permissions"] = [p for p in manifest["permissions"] if p not in unused]
         manifest["permissions"].append("nativeMessaging")
-        manifest.pop("optional_permissions", None)
+        manifest["optional_permissions"] = ["history"]
+        manifest["options_ui"]["open_in_tab"] = True
+        manifest["icons"] = {"48":"icons/control.svg","96":"icons/control.svg"}
+        manifest["browser_action"]["default_icon"] = {"16":"icons/control.svg","32":"icons/control.svg"}
+        manifest["browser_action"]["theme_icons"] = [
+            {"size":n,"light":"icons/control-white.svg","dark":"icons/control.svg"} for n in (16,32)
+        ]
         manifest.update(
             name="Bcosn Tab Control for Firefox",
             description="Control tabs from local Codex using the Bcosn Windows host. Review site requests and pause control. Independent Kitsune fork.",
@@ -51,10 +57,16 @@ def package():
         )
         manifest["browser_action"]["default_title"] = "Bcosn Tab Control · Codex"
         manifest["background"]["scripts"].insert(0,"background/native-port.js")
-        manifest["background"]["scripts"].append("background/control.js")
+        manifest["background"]["scripts"].extend(["background/access.js","background/control.js"])
         (path / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         source = ROOT / "firefox"
-        shutil.copytree(source / "popup", path / "popup", dirs_exist_ok=True)
+        shutil.rmtree(path / "popup")
+        shutil.copytree(source / "popup", path / "popup")
+        shutil.rmtree(path / "icons")
+        shutil.copytree(source / "icons", path / "icons")
+        for item in ["ui.css", "ui.js"]:
+            shutil.copy2(source / item, path)
+        shutil.copy2(source / "access.js", path / "background")
         shutil.copy2(source / "control.js", path / "background")
         shutil.copy2(source / "native-port.js", path / "background")
         bg = path / "background/background.js"
@@ -67,6 +79,18 @@ def package():
             ("const AGENT_GROUP_TITLE = 'Kitsune';", "const AGENT_GROUP_TITLE = 'Codex';"),
             ("pendingSignIns().length + pendingHelpers;", "pendingSignIns().length + pendingHelpers + (globalThis.siteRequests?.size || 0);"),
             ("const result = await handleCommand(command);", "const result = await codexControl.dispatch(command, socket);"),
+            ("// Paused (#762) with nothing pending", "globalThis.showControlRequest?.(count);\n  // Paused (#762) with nothing pending"),
+            ("request.timer = setTimeout(() => handoffFallback(request), HANDOFF_BROWSER_MS);",
+             "request.expires = Date.now() + HANDOFF_BROWSER_MS;\n    request.timer = setTimeout(() => finishHandoff(request, handoffError('expired')), HANDOFF_BROWSER_MS);"),
+            ("title: r.title, url: r.url, reason: r.reason", "title: r.title, url: r.url, reason: r.reason, expires: r.expires"),
+            ("request.timer = setTimeout(() => finishToolApproval(request, toolApprovalError(tool)), ms);",
+             "request.expires = Date.now() + ms;\n    request.timer = setTimeout(() => finishToolApproval(request, toolApprovalError(tool)), ms);"),
+            ("tool: r.tool, clientName: r.clientName, summary: r.summary", "tool: r.tool, clientName: r.clientName, summary: r.summary, expires: r.expires"),
+            ("'Kitsune (paused)'", "'Bcosn Tab Control · Codex (paused)'"),
+            ("'Kitsune is paused by the user; nothing was done'", "'Firefox control is paused by the user; nothing was done'"),
+            ("ownerId.slice(0, 24)", "ownerId.slice(-4)"),
+            ("if (ws && ws.readyState === WebSocket.OPEN) {\n          ws.send(JSON.stringify({ id: cmdId, result }));", "if (ws === socket && ws.readyState === WebSocket.OPEN) {\n          ws.send(JSON.stringify({ id: cmdId, result }));"),
+            ("if (cmdId && ws && ws.readyState === WebSocket.OPEN)", "if (cmdId && ws === socket && ws.readyState === WebSocket.OPEN)"),
         ]
         for original, replacement in changes:
             if code.count(original) != 1:
@@ -78,7 +102,7 @@ def package():
         definitions = """const KITSUNE_TOOL_GROUPS = {
   core: ['browser_navigate','browser_tabs','browser_snapshot','browser_find','browser_click','browser_type',
     'browser_fill_form','browser_press_key','browser_select_option','browser_hover','browser_wait_for',
-    'browser_navigate_back','browser_take_screenshot','browser_handle_dialog','browser_resume']
+    'browser_navigate_back','browser_take_screenshot','browser_handle_dialog','browser_resume','browser_scroll']
 };
 const DEFAULT_APPROVAL_TOOLS = ['browser_click','browser_press_key','browser_fill_form','browser_handle_dialog'];
 """ + definitions[definitions.index("const APPROVAL_TOOLS_KEY ="):]
@@ -86,27 +110,38 @@ const DEFAULT_APPROVAL_TOOLS = ['browser_click','browser_press_key','browser_fil
         shutil.copy2(ROOT / "LICENSE", path / "LICENSE")
         shutil.copy2(source / "options.css", path / "options")
         shutil.copy2(source / "options.html", path / "options")
-        options = path / "options" / "options.js"
-        text = options.read_text(encoding="utf8")
-        text = text[text.index("// Per-tool approvals"):]
-        text = text[:text.index("// Also reflect changes")] + text[text.index("// Denied domains"):]
-        text += """
-function applyAppearance(value) {
-  document.documentElement.style.colorScheme=value==='system'?'light dark':value==='dark'?'dark':'light';
-}
-browser.storage.local.get('appearance').then(settings=>applyAppearance(settings.appearance));
-browser.storage.onChanged.addListener((changes,area)=>{
-  if(area==='local' && changes.appearance) applyAppearance(changes.appearance.newValue);
-});
-"""
-        options.write_text(text, encoding="utf8")
-        labels = json.loads((source / "zh-CN.json").read_text(encoding="utf-8"))
-        for script in ("popup/popup.js", "options/options.js"):
-            js = path / script
-            content = js.read_text(encoding="utf-8")
-            for original, label in labels.items():
-                content = content.replace(original, label)
-            js.write_text(content, encoding="utf-8")
+        shutil.copy2(source / "options.js", path / "options")
+        # The desktop tools never need to edit credentials. Reuse Firefox-side
+        # sensitive-field detection for the write path as well as for snapshots.
+        content = path / "content/content.js"
+        body = content.read_text(encoding="utf8")
+        guards = [
+            ("  function refuseFieldWrite(el) {",
+             """  function privateField() {
+    return { error:'Enter sensitive information directly in Firefox.', code:'sensitive_field', retryable:false };
+  }
+
+  function refuseFieldWrite(el) {
+    if (isSensitiveField(el)) return privateField();"""),
+            ("    const target = fillDestination(el);\n    if (!FILL_TAGS.includes(target.tagName)) {",
+             "    const target = fillDestination(el);\n    if (isSensitiveField(target)) return privateField();\n    if (!FILL_TAGS.includes(target.tagName)) {"),
+            ("    if (!target) return notFound('No target');\n    lastActedElement = selector",
+             "    if (!target) return notFound('No target');\n    if (isSensitiveField(target)) return privateField();\n    lastActedElement = selector"),
+            ("    if (Array.isArray(values)) return selectOptions(el, values);",
+             "    if (isSensitiveField(el)) return privateField();\n    if (Array.isArray(values)) return selectOptions(el, values);"),
+            ("    if (!fieldMap || typeof fieldMap !== 'object') return { error: 'fields must be an object' };",
+             """    if (!fieldMap || typeof fieldMap !== 'object') return { error: 'fields must be an object' };
+    for (const key of Object.keys(fieldMap)) {
+      let item;
+      try { item = resolveFormField(key, first); } catch { continue; }
+      if (item && isSensitiveField(getFillTarget(item))) return privateField();
+    }"""),
+        ]
+        for before, after in guards:
+            if body.count(before) != 1:
+                raise ValueError("Sensitive field hook changed: " + before)
+            body = body.replace(before, after)
+        content.write_text(body, encoding="utf8")
         check_signed(path)
         return write_zip(path, out)
 

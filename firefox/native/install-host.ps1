@@ -1,8 +1,8 @@
 [CmdletBinding()]
 param([string]$Binary=(Join-Path $PSScriptRoot 'firefox-codex.exe'))
 $ErrorActionPreference='Stop'
-$hostName='io.github.bcosn.firefox_control'
-$root=Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Codex\FirefoxControl'
+$hostName='io.github.bcosn.firefox_control_v2'
+$root=Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Codex\FirefoxControl\desktop'
 $destination=Join-Path $root 'firefox-codex.exe'
 $manifest=Join-Path $root "$hostName.json"
 $key="HKCU:\Software\Mozilla\NativeMessagingHosts\$hostName"
@@ -19,7 +19,7 @@ if(Test-Path -LiteralPath $key){
     $registered=(Get-Item -LiteralPath $key).GetValue('')
     if($registered -and $registered -ne $manifest -and $registered -ne (Join-Path $env:LOCALAPPDATA "Bcosn\FirefoxControl\$hostName.json")){ throw 'A different native host is already registered.' }
 }
-if(!(Test-Path -LiteralPath $root)){ New-Item -ItemType Directory -Path $root | Out-Null }
+if(!(Test-Path -LiteralPath $root)){ New-Item -ItemType Directory -Path $root -Force | Out-Null }
 if((Get-Item -LiteralPath $root).Attributes -band [IO.FileAttributes]::ReparsePoint){throw 'Unexpected install directory.'}
 $expected=(Get-FileHash -LiteralPath $Binary).Hash
 if(Test-Path -LiteralPath $destination){

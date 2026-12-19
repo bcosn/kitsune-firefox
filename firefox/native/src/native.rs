@@ -22,7 +22,7 @@ use windows_sys::Win32::{
     Storage::FileSystem::*,
     System::{Pipes::*, Threading::*},
 };
-const PIPE: &str = r"\\.\pipe\bcosn.firefox_control.v1";
+const PIPE: &str = r"\\.\pipe\bcosn.firefox_control.v2";
 const MAX_INPUT: usize = 16 * 1024 * 1024;
 const MAX_COMMAND: usize = 900 * 1024;
 fn bad(msg: &str) -> io::Error {
@@ -142,7 +142,20 @@ pub fn request(v: &Value) -> io::Result<Value> {
     frame_in(&mut pipe, MAX_INPUT)
 }
 
-static EXT_VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+static EXTENSION: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
+static PAUSED: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+fn local_status() -> Value {
+    let ext = EXTENSION.get().unwrap_or(&Value::Null);
+    let version = env!("CARGO_PKG_VERSION");
+    json!({
+        "connected": ext.is_object(), "transport": "Firefox Native Messaging",
+        "version": version, "hostVersion": version, "extensionVersion":ext["version"],
+        "versionsMatch": ext["version"].as_str().map(|v| v==version),
+        "installType":ext["installType"], "paused":PAUSED.load(Ordering::Relaxed)
+    })
+}
+
 type Pending = Arc<Mutex<HashMap<u64, mpsc::Sender<Value>>>>;
 static SEQ: AtomicU64 = AtomicU64::new(1);
 static CALLS: AtomicU64 = AtomicU64::new(0);
@@ -150,11 +163,7 @@ fn serve_one(p: &mut File, pending: &Pending) -> io::Result<()> {
     check_peer(p, true)?;
     let mut cmd = frame_in(&mut *p, MAX_COMMAND)?;
     if cmd["action"] == "localStatus" {
-        return frame_out(
-            p,
-            &json!({"connected":true,"transport":"Firefox Native Messaging","version":env!("CARGO_PKG_VERSION"), "hostVersion":env!("CARGO_PKG_VERSION"), "extensionVersion":EXT_VERSION.get(), "versionsMatch":EXT_VERSION.get().map(|v|v==env!("CARGO_PKG_VERSION"))}),
-            MAX_INPUT,
-        );
+        return frame_out(p, &local_status(), MAX_INPUT);
     }
     let id = SEQ.fetch_add(1, Ordering::Relaxed);
     cmd["id"] = json!(id);
@@ -178,7 +187,29 @@ fn serve_one(p: &mut File, pending: &Pending) -> io::Result<()> {
     frame_out(p, &answer, MAX_INPUT)
 }
 pub fn host() -> io::Result<()> {
-    let mut pipe = listen(true)?;
+    let mut pipe = match listen(true) {
+        Ok(p) => p,
+        Err(e) => {
+            if e.raw_os_error() == Some(ERROR_ACCESS_DENIED as i32) {
+                firefox(&json!({"type":"unavailable","reason":"profile_busy"}))?;
+            }
+            return Err(e);
+        }
+    };
+    // Announce the pipe to MCP clients only after Firefox has identified this build.
+    let mut input = io::stdin().lock();
+    firefox(&json!({"type":"ready","version":env!("CARGO_PKG_VERSION")}))?;
+    let hello = frame_in(&mut input, 4096)?;
+    if hello["type"] != "extensionVersion"
+        || !hello["version"]
+            .as_str()
+            .is_some_and(|s| !s.is_empty() && s.len() <= 64)
+    {
+        return Err(bad("Firefox extension version missing"));
+    }
+    PAUSED.store(hello["paused"] == true, Ordering::Relaxed);
+    let _ = EXTENSION.set(hello);
+    firefox(&json!({"type":"connected"}))?;
     let pending: Pending = Arc::default();
     let pending_reader = pending.clone();
     thread::spawn(move || loop {
@@ -211,18 +242,14 @@ pub fn host() -> io::Result<()> {
         });
         pipe = next;
     });
-    firefox(&json!({"type":"ready"}))?;
-    let mut input = io::stdin().lock();
     loop {
         let v = match frame_in(&mut input, MAX_INPUT) {
             Ok(v) => v,
             Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
             Err(e) => return Err(e),
         };
-        if v["type"] == "extensionVersion" {
-            if let Some(version) = v["version"].as_str().filter(|s| !s.is_empty() && s.len() <= 64) {
-                let _ = EXT_VERSION.set(version.to_owned());
-            }
+        if v["type"] == "paused" {
+            PAUSED.store(v["paused"] == true, Ordering::Relaxed);
             continue;
         }
         if let Some(id) = v["id"].as_u64() {

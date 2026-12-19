@@ -48,16 +48,19 @@ pub fn start() -> io::Result<Value> {
         )
         .join("explorer.exe");
         shell_arg(&shell, &link)?;
-        for _ in 0..32 {
-            thread::sleep(Duration::from_millis(250));
-            if running()? {
-                break;
-            }
-        }
     }
-    Ok(
-        json!({"reused":reused,"firefox_process":running()?,"extension_connected":crate::native::request(&json!({"action":"localStatus"})).is_ok()}),
-    )
+    let mut status = crate::tools::connection_status();
+    for _ in 0..if reused { 4 } else { 40 } {
+        if status["connected"] == true {
+            break;
+        }
+        thread::sleep(Duration::from_millis(250));
+        status = crate::tools::connection_status();
+    }
+    status["reused"] = json!(reused);
+    status["firefox_process"] = json!(running()?);
+    status["extension_connected"] = status["connected"].clone();
+    Ok(status)
 }
 fn shell_arg(exe: &std::path::Path, link: &std::path::Path) -> io::Result<()> {
     let _child = Command::new(exe)
