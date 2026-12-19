@@ -13,6 +13,7 @@ from tempfile import TemporaryDirectory
 from zipfile import ZipFile
 
 from build_firefox import ROOT, package, write_zip
+from build_firefox_host import verify_binary
 
 
 def digest(file):
@@ -33,7 +34,7 @@ def source_zip(out, version, addon, work):
                 dest.parent.mkdir(exist_ok=True, parents=True)
                 shutil.copyfile(f, dest)
     for item in [
-        "LICENSE", "scripts/build_extension.py", "scripts/build_firefox.py",
+        "LICENSE", "scripts/build_extension.py", "scripts/build_firefox.py", "scripts/build_firefox_host.py",
         "firefox/native/Cargo.toml", "firefox/native/Cargo.lock",
         "firefox/native/install-codex.ps1", "firefox/native/install-host.ps1",
         "firefox/WINDOWS.md", "firefox/control.js", "firefox/access.js", "firefox/native-port.js",
@@ -61,6 +62,7 @@ def source_zip(out, version, addon, work):
 
 def windows_zip(out, version, addon, exe, work):
     import tomllib
+    verify_binary(exe)
     status = json.loads(subprocess.check_output([str(exe), "--status"], timeout=6))
     if status.get("clientVersion") != version:
         raise ValueError("Executable version does not match add-on")

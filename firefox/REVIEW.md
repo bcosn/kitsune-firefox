@@ -58,14 +58,14 @@ Python 3.12 and its standard library are build tools only. No pip dependencies a
 Use Windows x64, Rust stable MSVC (tested with 1.100.1), Microsoft C++ build tools and the Windows SDK.
 
 ```powershell
-Set-Location firefox/native
-$env:RUSTFLAGS='-C linker=rust-lld.exe'
-cargo test --release --locked
-cargo build --release --locked
-.\install-host.ps1 -Binary .\target\release\firefox-codex.exe
+cargo test --manifest-path firefox/native/Cargo.toml --locked
+py -3.12 scripts/build_firefox_host.py --target-dir firefox/native/target
+.\firefox\native\install-host.ps1 -Binary .\firefox\native\target\release\firefox-codex.exe
 ```
 
 The installer writes the executable and a host manifest under the user's Documents/Codex/FirefoxControl/desktop/0.12.0 folder. It registers the manifest in the current user's Mozilla NativeMessagingHosts key. The optional `install-codex.ps1` configures the user's local Codex MCP entry. Reviewer testing does not require that second script, any Codex account, or credentials.
+
+The host build uses Rust's bundled LLD, a fixed PE timestamp, no PDB identifier and normalized source paths. Run the same script from the extracted review archive with the same Rust MSVC toolchain and Cargo.lock to compare SHA-256 values. Add --offline when dependencies are cached. The build verifies Windows x64 format and checks the executable for local user and build directory paths.
 
 ## Version and upgrade checks
 

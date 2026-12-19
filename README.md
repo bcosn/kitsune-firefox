@@ -32,7 +32,7 @@ Windows 使用 Python 3.12、Rust MSVC、Visual Studio C++ 构建工具和 Windo
 ```powershell
 py -3.12 scripts/build_firefox.py
 cargo test --locked --manifest-path firefox/native/Cargo.toml
-cargo build --release --locked --manifest-path firefox/native/Cargo.toml
+py -3.12 scripts/build_firefox_host.py --target-dir firefox/native/target
 py -3.12 scripts/package_firefox.py --exe firefox/native/target/release/firefox-codex.exe
 ```
 
