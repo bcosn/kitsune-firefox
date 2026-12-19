@@ -1,0 +1,91 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width,initial-scale=1">
+  <meta name="color-scheme" content="light dark">
+  <title>Bcosn Tab Control</title>
+  <link rel="stylesheet" href="../ui.css">
+  <link rel="stylesheet" href="share.css">
+</head>
+<body>
+  <header class="row">
+    <strong>Bcosn Tab Control</strong>
+    <div class="row">
+      <span id="connection" role="status"></span>
+      <button class="icon" id="settings" data-label="settings">
+        <svg width="19" height="19" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h9m4 0h3M4 17h3m4 0h9"/><circle cx="15" cy="7" r="2.5"/><circle cx="9" cy="17" r="2.5"/></svg>
+      </button>
+    </div>
+  </header>
+  <main>
+    <div class="row heading">
+      <h1 data-i="share"></h1>
+      <button id="choose-tabs" class="secondary" type="button" aria-haspopup="dialog" data-i="choose" hidden></button>
+    </div>
+    <div id="notice" hidden role="status"></div>
+    <div id="page" hidden>
+      <section class="source">
+        <div class="row"><span id="domain" dir="ltr"></span><span id="tab-number"></span></div>
+        <h2 id="title" dir="auto"></h2>
+        <div id="address" dir="ltr"></div>
+      </section>
+      <div id="references" hidden></div>
+      <form id="compose">
+        <div class="row group">
+          <button type="button" class="secondary" id="selection" data-i="selection"></button>
+          <button type="button" class="secondary" id="captions" data-i="captions"></button>
+        </div>
+        <div id="excerpt-area" hidden>
+          <div class="row"><label for="excerpt" id="kind"></label><button type="button" id="remove" data-i="remove"></button></div>
+          <textarea rows="6" maxlength="24000" id="excerpt" dir="auto"></textarea>
+          <div id="length"></div>
+        </div>
+        <label for="note" data-i="question"></label>
+        <textarea id="note" rows="4" required maxlength="2000" dir="auto"></textarea>
+        <div class="suggestions">
+          <button type="button" data-i="explain" id="explain"></button>
+          <button type="button" data-i="summarize" id="summarize"></button>
+          <button type="button" data-i="translate" id="translate"></button>
+        </div>
+        <p data-i="privacy" class="muted"></p>
+        <button type="submit" class="primary wide" id="prepare" data-i="prepare"></button>
+      </form>
+      <section id="conversation" hidden>
+        <div class="row"><strong id="state"></strong><time id="ttl"></time></div>
+        <div id="question" class="message" dir="auto"></div>
+        <details id="details"><summary id="summary"></summary><blockquote id="quote" dir="auto"></blockquote></details>
+        <div id="waiting">
+          <p data-i="instructions"></p>
+          <details class="alternative"><summary data-i="alternative"></summary>
+            <textarea id="prompt" readonly rows="4" data-label="command"></textarea>
+            <button id="copy" class="primary wide" data-i="copy"></button>
+          </details>
+        </div>
+        <p id="pending" data-i="pending" hidden></p>
+        <div id="answer" class="answer" dir="auto" hidden></div>
+        <button id="discard" class="secondary wide"></button>
+      </section>
+      <p id="result" role="status" hidden></p>
+    </div>
+  </main>
+  <dialog id="source-chooser" aria-labelledby="picker-title">
+    <form method="dialog">
+      <h2 id="picker-title" data-i="picker"></h2>
+      <p class="muted" data-i="pickerHelp"></p>
+      <input type="search" autocomplete="off" spellcheck="false" id="filter" data-label="search" autofocus>
+      <div id="available"></div>
+      <div class="row">
+        <span id="picked" aria-live="polite"></span>
+        <div class="actions">
+          <button type="submit" value="cancel" data-i="cancel"></button>
+          <button type="submit" value="apply" class="primary" id="apply" data-i="apply"></button>
+        </div>
+      </div>
+    </form>
+  </dialog>
+  <footer data-i="ephemeral"></footer>
+  <script src="../ui.js"></script>
+  <script src="share.js"></script>
+</body>
+</html>

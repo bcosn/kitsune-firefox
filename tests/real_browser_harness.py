@@ -267,7 +267,10 @@ class RealBrowser:
         shutil.copytree(REPO / "extension", self.extension)
         background = self.extension / "background" / "background.js"
         source = background.read_text(encoding="utf-8")
-        if source.count(DEFAULT_WS_URL) != 1:
+        if ws_port is None:
+            if "new FirefoxNativePort()" not in source or DEFAULT_WS_URL in source:
+                raise AssertionError("Expected an isolated native messaging build")
+        elif source.count(DEFAULT_WS_URL) != 1:
             raise AssertionError("background.js no longer declares the bridge URL once")
         background.write_text(source.replace(DEFAULT_WS_URL, f"ws://127.0.0.1:{ws_port}"), encoding="utf-8")
         manifest_path = self.extension / "manifest.json"
