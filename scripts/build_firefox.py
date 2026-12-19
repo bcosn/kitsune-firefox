@@ -20,7 +20,7 @@ def write_zip(folder, path):
             info.create_system = 3
             info.external_attr = 0o100644 << 16
             data = file.read_bytes()
-            if file.suffix in (".js", ".html", ".css", ".json") or file.name == "LICENSE":
+            if file.suffix in (".js", ".html", ".css", ".json", ".svg") or file.name == "LICENSE":
                 data = data.replace(b"\r\n", b"\n")
             archive.writestr(info, data, compress_type=ZIP_DEFLATED, compresslevel=9)
     return path

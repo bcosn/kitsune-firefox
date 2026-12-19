@@ -42,6 +42,9 @@ def source_zip(out, version, addon, work):
         (src / item).parent.mkdir(exist_ok=True, parents=True)
         shutil.copyfile(ROOT / item, src / item)
     shutil.copyfile(ROOT / "firefox/REVIEW.md", src / "README.md")
+    for f in src.rglob("*"):
+        if f.is_file() and f.suffix in {".py", ".rs", ".ps1", ".toml", ".lock", ".md"}:
+            f.write_bytes(f.read_bytes().replace(b"\r\n", b"\n"))
     archive = write_zip(src, out / f"Firefox-Control-{version}-review-source.zip")
     with ZipFile(archive) as z:
         if z.testzip() is not None:
