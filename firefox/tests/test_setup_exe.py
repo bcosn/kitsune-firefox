@@ -15,7 +15,7 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
 from build_firefox_installer import compile_app, FLAGS
-from verify_firefox_xpi import read_files, verify, verify_digests
+from verify_firefox_xpi import read_files, verify, verify_digests, verify_payload
 
 TOOLS = """browser_tabs browser_snapshot browser_find browser_navigate browser_navigate_back
 browser_wait_for browser_click browser_type browser_fill_form browser_press_key
@@ -165,6 +165,29 @@ class Installer(unittest.TestCase):
 
 
 class SigningChecks(unittest.TestCase):
+    def test_mozilla_manifest_encoding(self):
+        original = {"manifest.json": '{\n  "name": "Tab · Control",\n  "version": "0.12.0"\n}\n'.encode(),
+                    "ui.js": b"original"}
+        amo = b'{\n  "name": "Tab \\u00b7 Control",\n  "version": "0.12.0"\n}'
+        signed = {**original, "manifest.json": amo}
+        verify_payload(original, original)
+        verify_payload(signed, original)
+        self.assertEqual(signed["manifest.json"], amo)
+        self.assertTrue(original["manifest.json"].endswith(b"\n"))
+
+    def test_reject_modified_manifest_or_payload(self):
+        original = {"manifest.json": b'{\n  "version": "0.12.0"\n}\n', "ui.js": b"original"}
+        for changes in [
+            {"manifest.json": b'{\n  "version": "0.12.1"\n}'},
+            {"manifest.json": b'{\n  "version": "0.12.0",\n  "permissions": ["history"]\n}'},
+            {"manifest.json": b'{"version":"old","version":"0.12.0"}'},
+            {"ui.js": b"edited"}, {"extra.js": b"extra"}
+        ]:
+            with self.subTest(changes=changes), self.assertRaises(ValueError):
+                verify_payload({**original, **changes}, original)
+        with self.assertRaises(ValueError):
+            verify_payload({"manifest.json": original["manifest.json"]}, original)
+
     def test_renamed_zip_cannot_be_released(self):
         with tempfile.TemporaryDirectory() as tmp:
             file = Path(tmp) / "unsigned.xpi"

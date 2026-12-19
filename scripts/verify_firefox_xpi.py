@@ -102,6 +102,20 @@ def verify_signature(files, root):
         require((work / "verified.sf").read_bytes() == files["META-INF/mozilla.sf"], "Bad signed content")
 
 
+def verify_payload(files, reviewed):
+    """Allow AMO's serialization of the reviewed manifest, never a change of content."""
+    # AMO reserializes manifest.json with escaped non-ASCII characters and no
+    # final newline. Derive that exact byte string from the trusted input only.
+    # All other files, their paths and the signed XPI itself remain unchanged.
+    actual = {k: v for k, v in files.items() if k not in REQUIRED | OPTIONAL}
+    expected = reviewed.copy()
+    manifest = expected.pop("manifest.json")
+    signed_manifest = actual.pop("manifest.json", None)
+    amo = json.dumps(json.loads(manifest), ensure_ascii=True, indent=2).encode("ascii")
+    require(signed_manifest in (manifest, amo), "Manifest differs from the reviewed build")
+    require(actual == expected, "Extension files differ from the reviewed build")
+
+
 def verify(xpi, original, root):
     files = read_files(xpi)
     require(REQUIRED <= set(files), "An unsigned ZIP cannot be used as a release XPI")
@@ -111,8 +125,7 @@ def verify(xpi, original, root):
     gecko = manifest["browser_specific_settings"]["gecko"]
     require(gecko["id"] == ID and manifest["version"] == VERSION, "Wrong extension or version")
     require("update_url" not in gecko, "Unexpected custom update server")
-    require({k: v for k, v in files.items() if k not in metadata} == read_files(original),
-            "Extension files differ from the reviewed build")
+    verify_payload(files, read_files(original))
     verify_digests(files)
     verify_signature(files, root)
     print("Verified signed XPI", ID, VERSION, hashlib.sha256(xpi.read_bytes()).hexdigest())
