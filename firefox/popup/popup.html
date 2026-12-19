@@ -2,12 +2,12 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="color-scheme" content="light dark">
-  <title>Kitsune · Codex</title>
+  <meta name="color-scheme" content="light">
+  <title>Bcosn Tab Control · Codex</title>
   <link rel="stylesheet" href="popup.css">
 </head>
 <body>
-  <header title="Kitsune · Independent Firefox extension">
+  <header title="Bcosn Tab Control · 独立社区扩展">
     <svg width="26" height="26" viewBox="0 0 26 26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linejoin="round" stroke-linecap="round" aria-hidden="true">
       <path d="M6 6C7 2.8 11.3 1 14.4 3.8c3.7-1.5 7.6 1.2 7.3 5.3 3.2 2.5 2.8 7.3-.7 9.2-.9 3.8-5.1 5.6-8.4 3.7-3.6 1.5-7.4-1.1-7.6-4.8-3.7-2-4-7.7-.4-9.7L6 6Z"/>
       <path d="m8.6 10 2.2 3-2.2 3m5.3.2h3.6"/>
@@ -26,12 +26,18 @@
     </div>
     <p id="intro"><span id="description">Control Firefox with Codex.</span> <a target="_blank" rel="noopener noreferrer" href="https://github.com/bcosn/kitsune-firefox#readme" id="learn">Learn more</a></p>
     <div id="version"></div>
+    <div id="details">
     <div id="requests" aria-live="polite">
       <section id="websites"></section><section id="handoffs"></section>
       <section id="tool-approvals"></section><section id="helper-approvals"></section><section id="sign-ins"></section>
     </div>
     <p id="result" role="status" hidden></p>
     <aside id="controls" hidden>
+      <div class="row"><label for="appearance">外观</label>
+        <select id="appearance">
+          <option value="light">浅色</option><option value="dark">深色</option><option value="system">跟随系统</option>
+        </select>
+      </div>
       <section id="pause">
         <div class="row"><label for="pause-switch">暂停浏览器控制</label><input id="pause-switch" type="checkbox" role="switch" disabled></div>
         <p id="pause-note"></p>
@@ -55,8 +61,9 @@
         <div id="sites"></div>
         <button id="settings">管理网站和工具权限 ↗</button>
       </section>
-      <p>Kitsune · 独立社区扩展</p>
+      <p>Bcosn Tab Control · 基于 Kitsune 的独立社区扩展。网站内容可能经本机桥接服务发送给模型。请在权限设置中查看详情。</p>
     </aside>
+    </div>
   </main>
   <script src="popup.js"></script>
   <script src="control.js"></script>

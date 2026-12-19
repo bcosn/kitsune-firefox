@@ -1,0 +1,267 @@
+use crate::{native, start};
+use serde_json::{json, Value};
+
+pub fn list() -> Vec<Value> {
+    let tab = json!({"type":"integer","minimum":1,"description":"Firefox tab ID. Read with browser_tabs first."});
+    let target = json!({"type":"string","minLength":1,"description":"CSS selector or reference from the latest snapshot"});
+    let s = json!({"type":"string"});
+    let url = json!({"type":"string","description":"Absolute http or https address"});
+    let mut out = Vec::new();
+    let mut add = |name: &str, desc: &str, properties: Value, required: Vec<&str>| {
+        out.push(json!({"name":name,"description":desc,"inputSchema":{"type":"object","properties":properties,
+            "required":required,"additionalProperties":false}}))
+    };
+    add(
+        "firefox_start",
+        "Open Firefox using its Windows shortcut or reuse it. Report extension connectivity.",
+        json!({}),
+        vec![],
+    );
+    add(
+        "firefox_status",
+        "Check the Firefox native connection without opening or reading tabs.",
+        json!({}),
+        vec![],
+    );
+    add("browser_tabs","List tabs or open a background tab. Modifying a user's tab requires request with a reason and approval in Firefox.",json!({"action":{"type":"string","enum":["list","new","select","close","request"]},"tab_id":tab,"reason":s,"url":url}),vec!["action"]);
+    add(
+        "browser_navigate",
+        "Open a background web page. Specify tab_id to navigate a writable tab.",
+        json!({"url":url,"tab_id":tab}),
+        vec!["url"],
+    );
+    add(
+        "browser_snapshot",
+        "Read the authorized page's accessible text and element references.",
+        json!({"tab_id":tab,"target":target}),
+        vec!["tab_id"],
+    );
+    add(
+        "browser_find",
+        "Find elements by CSS selector or visible text.",
+        json!({"tab_id":tab,"text":s}),
+        vec!["tab_id", "text"],
+    );
+    add(
+        "browser_click",
+        "Click one element in a writable tab.",
+        json!({"tab_id":tab,"target":target}),
+        vec!["tab_id", "target"],
+    );
+    add(
+        "browser_type",
+        "Replace the text of a writable field. Never enter passwords or other secrets.",
+        json!({"tab_id":tab,"target":target,"text":s}),
+        vec!["tab_id", "target", "text"],
+    );
+    add(
+        "browser_fill_form",
+        "Fill a map of selectors to plain non-sensitive values without submitting.",
+        json!({"tab_id":tab,"fields":{"type":"object","additionalProperties":{"type":["string","boolean","number"]}}}),
+        vec!["tab_id", "fields"],
+    );
+    add(
+        "browser_press_key",
+        "Press a single key in a writable tab.",
+        json!({"tab_id":tab,"key":s,"target":target}),
+        vec!["tab_id", "key"],
+    );
+    add(
+        "browser_select_option",
+        "Select one or more options by name or value.",
+        json!({"tab_id":tab,"target":target,"values":{"type":"array","items":s,"minItems":1}}),
+        vec!["tab_id", "target", "values"],
+    );
+    add(
+        "browser_hover",
+        "Hover over an element.",
+        json!({"tab_id":tab,"target":target}),
+        vec!["tab_id", "target"],
+    );
+    add(
+        "browser_wait_for",
+        "Wait up to 10 seconds for a CSS selector.",
+        json!({"tab_id":tab,"target":target}),
+        vec!["tab_id", "target"],
+    );
+    add(
+        "browser_navigate_back",
+        "Go back in a writable tab.",
+        json!({"tab_id":tab}),
+        vec!["tab_id"],
+    );
+    add(
+        "browser_take_screenshot",
+        "Capture the visible area of an authorized tab.",
+        json!({"tab_id":tab}),
+        vec!["tab_id"],
+    );
+    add(
+        "browser_handle_dialog",
+        "Set how to answer a supported page dialog in a writable tab.",
+        json!({"tab_id":tab,"accept":{"type":"boolean"},"prompt_text":s}),
+        vec!["tab_id", "accept"],
+    );
+    add("browser_ask_user","Ask for a one-off yes/no decision in the extension popup. Does not grant site or tab access.",json!({"question":s}),vec!["question"]);
+    add("browser_resume","Read a fresh snapshot after manual intervention. Does not undo a pause or replay a previous action.",json!({"tab_id":tab}),vec!["tab_id"]);
+    out
+}
+
+fn validate(name: &str, a: &Value) -> Result<(), String> {
+    let def = list()
+        .into_iter()
+        .find(|t| t["name"] == name)
+        .ok_or("Unknown Firefox tool")?;
+    let schema = &def["inputSchema"];
+    let obj = a.as_object().ok_or("Arguments must be an object")?;
+    for k in schema["required"].as_array().unwrap() {
+        if !obj.contains_key(k.as_str().unwrap()) {
+            return Err(format!("Required: {k}"));
+        }
+    }
+    for (k, v) in obj {
+        let spec = &schema["properties"][k];
+        let ok = match spec["type"].as_str() {
+            Some("string") => v
+                .as_str()
+                .is_some_and(|x| (k == "text" || !x.trim().is_empty()) && !x.contains('\0')),
+            Some("integer") => v
+                .as_u64()
+                .is_some_and(|v| (1..=9007199254740991).contains(&v)),
+            Some("boolean") => v.is_boolean(),
+            Some("array") => v
+                .as_array()
+                .is_some_and(|xs| !xs.is_empty() && xs.iter().all(Value::is_string)),
+            Some("object") => v.as_object().is_some_and(|xs| {
+                !xs.is_empty()
+                    && xs.iter().all(|(k, x)| {
+                        !matches!(k.as_str(), "__proto__" | "constructor" | "prototype")
+                            && (x.is_string() || x.is_boolean() || x.is_number())
+                    })
+            }),
+            _ => false,
+        };
+        if !ok {
+            return Err(format!("Invalid or unexpected argument: {k}"));
+        }
+    }
+    if let Some(url) = a["url"].as_str() {
+        let host = url
+            .strip_prefix("https://")
+            .or_else(|| url.strip_prefix("http://"))
+            .and_then(|s| s.split(['/', '?', '#']).next())
+            .unwrap_or_default();
+        if host.is_empty()
+            || host.contains('@')
+            || url.contains('\\')
+            || url.chars().any(|x| x.is_control() || x.is_whitespace())
+        {
+            return Err(
+                "Only absolute HTTP(S) URLs without embedded credentials are allowed.".into(),
+            );
+        }
+    }
+    Ok(())
+}
+fn command(name: &str, a: &Value, session: &str) -> Result<Value, String> {
+    let mut msg = match name {
+        "browser_tabs" => match a["action"].as_str() {
+            Some("list") => json!({"action":"getTabs"}),
+            Some("new") if a["url"].is_string() => {
+                json!({"action":"newTab","url":a["url"],"wait":true})
+            }
+            Some("request") if a["reason"].is_string() => {
+                json!({"action":"requestTab","reason":a["reason"]})
+            }
+            Some("close") => json!({"action":"closeTab"}),
+            Some("select") => json!({"action":"switchTab"}),
+            _ => {
+                return Err(
+                    "Choose list, new with url, select, close, or request with reason.".into(),
+                )
+            }
+        },
+        "browser_navigate" => {
+            json!({"action":if a["tab_id"].is_null(){"newTab"}else{"navigate"},"url":a["url"],"wait":true})
+        }
+        "browser_snapshot" | "browser_resume" => {
+            json!({"action":"getSnapshot","text":true,"maxChars":32000})
+        }
+        "browser_find" => json!({"action":"find","query":a["text"]}),
+        "browser_click" => json!({"action":"click"}),
+        "browser_hover" => json!({"action":"hover"}),
+        "browser_type" => json!({"action":"fill","value":a["text"]}),
+        "browser_fill_form" => json!({"action":"formFill","fields":a["fields"]}),
+        "browser_press_key" => json!({"action":"keypress","key":a["key"]}),
+        "browser_select_option" => json!({"action":"selectOption","values":a["values"]}),
+        "browser_wait_for" => json!({"action":"waitForElement","timeout":10000}),
+        "browser_navigate_back" => json!({"action":"goBack"}),
+        "browser_take_screenshot" => json!({"action":"screenshot","format":"png"}),
+        "browser_handle_dialog" => {
+            json!({"action":"handleDialog","accept":a["accept"],"prompt_text":a["prompt_text"]})
+        }
+        "browser_ask_user" => {
+            json!({"action":"toolApproval","tool":name,"summary":a["question"],"timeoutMs":40000})
+        }
+        _ => return Err("Unsupported Firefox operation".into()),
+    };
+    if !matches!(
+        msg["action"].as_str(),
+        Some("getTabs" | "newTab" | "toolApproval")
+    ) {
+        if !a["tab_id"].is_u64() {
+            return Err("A tab_id is required.".into());
+        }
+        msg["tabId"] = a["tab_id"].clone();
+    }
+    if a["target"].is_string() {
+        msg["selector"] = a["target"].clone()
+    }
+    msg["ownerId"] = json!(session);
+    msg["sessionId"] = json!(session);
+    msg["clientId"] = json!(session);
+    msg["clientName"] = json!("Codex");
+    msg["mcpTool"] = json!(name);
+    msg["userTabsWritable"] = json!(false);
+    msg["includeSnapshot"] = json!(false);
+    Ok(msg)
+}
+pub fn call(name: &str, a: &Value, session: &str) -> Result<Value, String> {
+    validate(name, a)?;
+    if name == "firefox_start" {
+        return start::start().map_err(|e| e.to_string());
+    }
+    if name == "firefox_status" {
+        return Ok(native::request(&json!({"action":"localStatus"}))
+            .unwrap_or_else(|e| json!({"connected":false,"hostVersion":env!("CARGO_PKG_VERSION"),"extensionVersion":null,"versionsMatch":null,"detail":if e.kind()==std::io::ErrorKind::NotFound { "No active Firefox extension connection. Check Firefox and Bcosn Tab Control.".to_owned() } else { e.to_string() }})));
+    }
+    let cmd = command(name, a, session)?;
+    native::request(&cmd).map_err(|e| {
+        format!("Firefox extension unavailable. Open Firefox and check Bcosn Tab Control. {e}")
+    })
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn validation() {
+        assert!(validate("browser_navigate", &json!({"url":"javascript:alert(1)"})).is_err());
+        assert!(validate(
+            "browser_navigate",
+            &json!({"url":"https://example.org","userTabsWritable":true})
+        )
+        .is_err());
+        assert!(validate("browser_click", &json!({"tab_id":0,"target":"button"})).is_err());
+        assert!(validate("browser_run_python", &json!({})).is_err());
+        assert!(command("browser_tabs", &json!({"action":"close"}), "s").is_err());
+        assert_eq!(
+            command(
+                "browser_navigate",
+                &json!({"url":"https://example.org"}),
+                "s"
+            )
+            .unwrap()["action"],
+            "newTab"
+        );
+    }
+}

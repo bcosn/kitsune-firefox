@@ -2,10 +2,13 @@
 <html lang="zh-CN">
 <head>
   <meta charset="utf-8">
-  <title>Kitsune · 网站和工具权限</title>
+  <title>Bcosn Tab Control · 网站和工具权限</title>
   <link rel="stylesheet" href="options.css">
 </head>
 <body>
+  <h2>数据如何使用</h2>
+  <p>这是基于 Kitsune 的独立社区扩展，与 OpenAI 和 Mozilla 无隶属关系。标签页标题、网址、网页文字、表单内容、操作结果和截图可能经本机桥接服务交给 Codex，再由客户端发送给模型服务。页面内容可能包含个人信息。请避免在敏感页面使用。</p>
+  <p>网站授权、禁止访问的域名和工具设置保存在本机。可在扩展齿轮中移除授权或暂停控制。暂停会阻止新操作，已开始的操作可能完成。禁用扩展可断开连接。已交给客户端的数据由该客户端的保留设置管理。</p>
   <h2>网站访问</h2>
   <p>每行输入一个禁止访问的域名，包含其子域名。保存后限制助手导航和主要读页操作。你仍可自行浏览。列出标签页时，标题和地址仍可能可见。</p>
   <textarea id="denied-domains" rows="4" spellcheck="false" aria-label="禁止访问的域名" placeholder="example.org"></textarea>

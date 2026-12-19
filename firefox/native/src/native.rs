@@ -1,0 +1,246 @@
+//! Native messaging ⇄ local, same-executable Windows named pipe. No network listener.
+use serde_json::{json, Value};
+use std::{
+    collections::HashMap,
+    env,
+    fs::{File, OpenOptions},
+    io::{self, Read, Write},
+    os::windows::{
+        fs::OpenOptionsExt,
+        io::{AsRawHandle, FromRawHandle},
+    },
+    ptr,
+    sync::{
+        atomic::{AtomicU64, Ordering},
+        mpsc, Arc, Mutex,
+    },
+    thread,
+    time::{Duration, SystemTime, UNIX_EPOCH},
+};
+use windows_sys::Win32::{
+    Foundation::*,
+    Storage::FileSystem::*,
+    System::{Pipes::*, Threading::*},
+};
+const PIPE: &str = r"\\.\pipe\bcosn.firefox_control.v1";
+const MAX_INPUT: usize = 16 * 1024 * 1024;
+const MAX_COMMAND: usize = 900 * 1024;
+fn bad(msg: &str) -> io::Error {
+    io::Error::other(msg.to_owned())
+}
+fn frame_in(mut r: impl Read, max: usize) -> io::Result<Value> {
+    let mut size = [0; 4];
+    r.read_exact(&mut size)?;
+    let len = u32::from_le_bytes(size) as usize;
+    if len == 0 || len > max {
+        return Err(bad("frame too large or empty"));
+    }
+    let mut bytes = vec![0u8; len];
+    r.read_exact(&mut bytes)?;
+    Ok(serde_json::from_slice(&bytes)?)
+}
+fn frame_out(mut w: impl Write, v: &Value, max: usize) -> io::Result<()> {
+    let buf = serde_json::to_vec(v)?;
+    if buf.len() > max {
+        return Err(bad("message too large"));
+    }
+    w.write_all(&(buf.len() as u32).to_le_bytes())?;
+    w.write_all(&buf)?;
+    w.flush()
+}
+fn firefox(v: &Value) -> io::Result<()> {
+    frame_out(io::stdout().lock(), v, MAX_COMMAND)
+}
+
+fn pipe_name() -> Vec<u16> {
+    PIPE.encode_utf16().chain([0]).collect()
+}
+fn listen(first: bool) -> io::Result<File> {
+    let name = pipe_name();
+    let flags = PIPE_ACCESS_DUPLEX
+        | if first {
+            FILE_FLAG_FIRST_PIPE_INSTANCE
+        } else {
+            0
+        };
+    // Default DACL of the browser user's access token. Both endpoints also verify
+    // the peer process image, and remote connections are rejected by the OS.
+    let h = unsafe {
+        CreateNamedPipeW(
+            name.as_ptr(),
+            flags,
+            PIPE_TYPE_BYTE | PIPE_READMODE_BYTE | PIPE_WAIT | PIPE_REJECT_REMOTE_CLIENTS,
+            32,
+            65536,
+            65536,
+            500,
+            ptr::null(),
+        )
+    };
+    if h == INVALID_HANDLE_VALUE {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(unsafe { File::from_raw_handle(h) })
+}
+fn check_peer(pipe: &File, client: bool) -> io::Result<()> {
+    let mut pid = 0;
+    let ok = unsafe {
+        if client {
+            GetNamedPipeClientProcessId(pipe.as_raw_handle(), &mut pid)
+        } else {
+            GetNamedPipeServerProcessId(pipe.as_raw_handle(), &mut pid)
+        }
+    };
+    if ok == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let h = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if h.is_null() {
+        return Err(io::Error::last_os_error());
+    }
+    let mut buf = vec![0u16; 32768];
+    let mut len = buf.len() as u32;
+    let result = unsafe { QueryFullProcessImageNameW(h, 0, buf.as_mut_ptr(), &mut len) };
+    unsafe { CloseHandle(h) };
+    if result == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let peer_path = String::from_utf16_lossy(&buf[..len as usize]);
+    let peer = std::fs::canonicalize(&peer_path)?;
+    let own = std::fs::canonicalize(env::current_exe()?)?;
+    if !peer
+        .to_string_lossy()
+        .eq_ignore_ascii_case(&own.to_string_lossy())
+    {
+        #[cfg(debug_assertions)]
+        eprintln!("peer {:?} own {:?}", peer, own);
+        return Err(bad(
+            "Firefox host and MCP must be the same installed executable",
+        ));
+    }
+    Ok(())
+}
+pub fn request(v: &Value) -> io::Result<Value> {
+    let mut attempt = 0;
+    let mut pipe = loop {
+        let result = OpenOptions::new()
+            .read(true)
+            .write(true)
+            .security_qos_flags(SECURITY_IDENTIFICATION)
+            .open(PIPE);
+        match result {
+            Ok(file) => break file,
+            Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) && attempt < 12 => {
+                attempt += 1;
+                thread::sleep(Duration::from_millis(45))
+            }
+            Err(e) => return Err(e),
+        }
+    };
+    check_peer(&pipe, false)?;
+    frame_out(&mut pipe, v, MAX_COMMAND)?;
+    frame_in(&mut pipe, MAX_INPUT)
+}
+
+static EXT_VERSION: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+type Pending = Arc<Mutex<HashMap<u64, mpsc::Sender<Value>>>>;
+static SEQ: AtomicU64 = AtomicU64::new(1);
+static CALLS: AtomicU64 = AtomicU64::new(0);
+fn serve_one(p: &mut File, pending: &Pending) -> io::Result<()> {
+    check_peer(p, true)?;
+    let mut cmd = frame_in(&mut *p, MAX_COMMAND)?;
+    if cmd["action"] == "localStatus" {
+        return frame_out(
+            p,
+            &json!({"connected":true,"transport":"Firefox Native Messaging","version":env!("CARGO_PKG_VERSION"), "hostVersion":env!("CARGO_PKG_VERSION"), "extensionVersion":EXT_VERSION.get(), "versionsMatch":EXT_VERSION.get().map(|v|v==env!("CARGO_PKG_VERSION"))}),
+            MAX_INPUT,
+        );
+    }
+    let id = SEQ.fetch_add(1, Ordering::Relaxed);
+    cmd["id"] = json!(id);
+    let (tx, rx) = mpsc::channel();
+    pending.lock().unwrap().insert(id, tx);
+    if cmd["action"] != "endHandoffSession" {
+        let now = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap_or_default()
+            .as_millis() as u64;
+        let _ = firefox(
+            &json!({"type":"usage","calls":CALLS.fetch_add(1,Ordering::Relaxed)+1,"lastActivity":now}),
+        );
+    }
+    if let Err(e) = firefox(&cmd) {
+        pending.lock().unwrap().remove(&id);
+        return Err(e);
+    }
+    let answer=rx.recv_timeout(Duration::from_secs(115)).unwrap_or_else(|_|json!({"error":"Firefox did not respond in time. Check the popup before retrying.","code":"timeout"}));
+    pending.lock().unwrap().remove(&id);
+    frame_out(p, &answer, MAX_INPUT)
+}
+pub fn host() -> io::Result<()> {
+    let mut pipe = listen(true)?;
+    let pending: Pending = Arc::default();
+    let pending_reader = pending.clone();
+    thread::spawn(move || loop {
+        let result = unsafe { ConnectNamedPipe(pipe.as_raw_handle(), ptr::null_mut()) };
+        if result == 0
+            && io::Error::last_os_error().raw_os_error() != Some(ERROR_PIPE_CONNECTED as i32)
+        {
+            std::process::exit(1)
+        }
+        let next = match listen(false) {
+            Ok(next) => next,
+            Err(_) => {
+                drop(pipe);
+                thread::sleep(Duration::from_millis(50));
+                pipe = match listen(false) {
+                    Ok(p) => p,
+                    Err(_) => std::process::exit(1),
+                };
+                continue;
+            }
+        };
+        let mut p = pipe;
+        let shared = pending.clone();
+        thread::spawn(move || {
+            if serve_one(&mut p, &shared).is_ok() {
+                unsafe {
+                    FlushFileBuffers(p.as_raw_handle());
+                }
+            }
+        });
+        pipe = next;
+    });
+    firefox(&json!({"type":"ready"}))?;
+    let mut input = io::stdin().lock();
+    loop {
+        let v = match frame_in(&mut input, MAX_INPUT) {
+            Ok(v) => v,
+            Err(e) if e.kind() == io::ErrorKind::UnexpectedEof => return Ok(()),
+            Err(e) => return Err(e),
+        };
+        if v["type"] == "extensionVersion" {
+            if let Some(version) = v["version"].as_str().filter(|s| !s.is_empty() && s.len() <= 64) {
+                let _ = EXT_VERSION.set(version.to_owned());
+            }
+            continue;
+        }
+        if let Some(id) = v["id"].as_u64() {
+            if let Some(tx) = pending_reader.lock().unwrap().remove(&id) {
+                let _ = tx.send(v["result"].clone());
+            }
+        }
+    }
+}
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn framing() {
+        let mut v = Vec::new();
+        frame_out(&mut v, &json!({"a":"测试"}), 128).unwrap();
+        assert_eq!(frame_in(v.as_slice(), 128).unwrap()["a"], "测试");
+        assert!(frame_in(v.as_slice(), 2).is_err());
+        assert!(frame_in(&v[..5], 128).is_err());
+    }
+}
