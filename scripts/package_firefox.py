@@ -38,7 +38,7 @@ def source_zip(out, version, addon, work):
         "firefox/native/Cargo.toml", "firefox/native/Cargo.lock",
         "firefox/native/install-codex.ps1", "firefox/native/install-host.ps1",
         "firefox/WINDOWS.md", "firefox/control.js", "firefox/access.js", "firefox/native-port.js",
-        "firefox/context.js", "firefox/excerpt.js", "firefox/indicators.js",
+        "firefox/context.js", "firefox/excerpt.js", "firefox/indicators.js", "firefox/attention.js",
         "firefox/ui.js", "firefox/ui.css", "firefox/options.js", "firefox/options.html", "firefox/options.css",
     ]:
         (src / item).parent.mkdir(exist_ok=True, parents=True)

@@ -30,7 +30,11 @@
         <option value="system" data-i="system"></option><option value="light" data-i="light"></option><option value="dark" data-i="dark"></option>
       </select></div>
       <div class="row"><label for="group-agent-tabs" data-i="groups"></label><input type="checkbox" role="switch" id="group-agent-tabs"></div>
-      <div class="row"><label for="show-requests" data-i="showRequests"></label><input type="checkbox" role="switch" id="show-requests"></div>
+      <div class="row"><label for="show-requests" data-i="showRequests"></label><input type="checkbox" role="switch" id="show-requests" aria-describedby="reminder-info"></div>
+      <p id="reminder-info" data-i="reminderInfo"></p>
+      <div class="row"><label for="desktop-notifications" data-i="desktopNotifications"></label><input type="checkbox" role="switch" id="desktop-notifications" aria-describedby="notification-info"></div>
+      <p id="notification-info" data-i="notificationInfo"></p>
+      <button class="secondary" type="button" id="test-notification" data-i="testNotification"></button>
     </section>
     <section>
       <h2 data-i="sites"></h2>

@@ -62,6 +62,8 @@ class PackageTest(unittest.TestCase):
             self.assertFalse(manifest['sidebar_action']['open_at_install'])
             self.assertEqual(manifest['incognito'],'not_allowed')
             self.assertIn('menus',manifest['permissions'])
+            self.assertIn('notifications',manifest['permissions'])
+            self.assertIn('background/attention.js',manifest['background']['scripts'])
             self.assertNotIn('cookies',manifest['permissions'])
             self.assertNotIn('clipboardWrite',manifest['permissions'])
             self.assertIn("nativeMessaging",manifest["permissions"])

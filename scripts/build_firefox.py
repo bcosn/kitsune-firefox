@@ -42,7 +42,7 @@ def package():
         }
         unused = {"cookies", "browsingData", "clipboardRead", "clipboardWrite", "downloads", "theme"}
         manifest["permissions"] = [p for p in manifest["permissions"] if p not in unused]
-        manifest["permissions"].extend(["nativeMessaging", "menus"])
+        manifest["permissions"].extend(["nativeMessaging", "menus", "notifications"])
         manifest["incognito"] = "not_allowed"
         manifest["sidebar_action"] = {
             "default_title": "Bcosn Tab Control",
@@ -65,7 +65,7 @@ def package():
         manifest["browser_action"]["default_title"] = "Bcosn Tab Control · Codex"
         manifest["background"]["scripts"].insert(0,"background/native-port.js")
         manifest["background"]["scripts"].extend(["background/access.js", "background/control.js",
-            "background/indicators.js", "background/context.js"])
+            "background/indicators.js", "background/context.js", "background/attention.js"])
         (path / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         source = ROOT / "firefox"
         shutil.rmtree(path / "popup")
@@ -78,7 +78,7 @@ def package():
         shutil.copy2(source / "access.js", path / "background")
         shutil.copy2(source / "control.js", path / "background")
         shutil.copy2(source / "native-port.js", path / "background")
-        for item in ["indicators.js", "context.js"]:
+        for item in ["indicators.js", "context.js", "attention.js"]:
             shutil.copy2(source / item, path / "background")
         bg = path / "background/background.js"
         code = bg.read_text(encoding="utf-8")
@@ -114,6 +114,8 @@ def package():
             ("title: r.title, url: r.url, reason: r.reason", "title: r.title, url: r.url, reason: r.reason, expires: r.expires"),
             ("request.timer = setTimeout(() => finishToolApproval(request, toolApprovalError(tool)), ms);",
              "request.expires = Date.now() + ms;\n    request.timer = setTimeout(() => finishToolApproval(request, toolApprovalError(tool)), ms);"),
+            ("  toolApprovalRequests.set(request.id, request);",
+             "  request.windowId = params.windowId;\n  request.tabId = params.tabId;\n  toolApprovalRequests.set(request.id, request);"),
             ("tool: r.tool, clientName: r.clientName, summary: r.summary", "tool: r.tool, clientName: r.clientName, summary: r.summary, expires: r.expires"),
             ("'Kitsune (paused)'", "'Bcosn Tab Control · Codex (paused)'"),
             ("'Kitsune is paused by the user; nothing was done'", "'Firefox control is paused by the user; nothing was done'"),

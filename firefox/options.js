@@ -1,5 +1,5 @@
 (() => {
-  const {$,t,localize,labels,rpc,el,button,failure,notify,version,tools}=ui;
+  const {$,t,localize,labels,rpc,el,button,failure,notify,tools}=ui;
   localize({...labels,
     title:t('Firefox settings','Firefox 设置'),
     subtitle:t('Manage how Codex works in this Firefox profile.','管理 Codex 在当前 Firefox 配置中的操作权限。'),
@@ -13,7 +13,11 @@
     reconnect:t('After a Firefox restart','重启后找不到扩展'),
     reconnectHelp:t('Firefox removes temporary add-ons after restart. Reload the matching add-on ZIP using about:debugging in your usual profile. Keep signature checks enabled. A permanent installation requires a signed build.','Firefox 重启时会移除临时扩展。请在日常配置的 about:debugging 页面重新临时载入同一版本的扩展 ZIP。请保留签名检查。永久安装需要签名版。'),
     browser:t('Browser control','浏览器控制'), groups:t('Group new tabs by session','按会话分组新标签页'),
-    showRequests:t('Open requests when Firefox is in front','Firefox 在前台时自动显示授权请求'),
+    showRequests:t('Notify me about requests','授权请求提醒'),
+    reminderInfo:t('Firefox stays in the background and signals on the taskbar. When you return, pending requests open automatically. Turn this off for a toolbar badge only.','Firefox 在后台时通过任务栏提醒，不抢焦点。切回原窗口后自动显示待处理请求。关闭后只显示工具栏角标。'),
+    desktopNotifications:t('Windows notifications','Windows 桌面通知'),
+    notificationInfo:t('Background alerts show only the number of requests. Click the banner to review in Firefox. You still decide in the toolbar.','后台通知仅显示待确认的请求数量。点击横幅返回 Firefox，再到工具栏确认或拒绝。'),
+    testNotification:t('Send a test notification','发送测试通知'),
     sites:t('Website access','网站访问'), allowAll:t('Always allow all websites','始终允许访问所有网站'),
     ruleIntro:t('Codex asks before using a new site. Blocking takes priority over every website approval.','首次访问网站前，Codex 会向你询问。禁止访问的规则始终优先。'),
     allowed:t('Always allowed','始终允许'),blocked:t('Blocked','禁止访问'),session:t('This session','本次会话'),
@@ -31,7 +35,7 @@
     historyInfo:t('Up to 10 matching titles and addresses from the last 24 hours will be shared with the requesting client. Firefox may ask for history permission. The extension releases it after this search.','仅向发起请求的客户端提供最近 24 小时内最多 10 条匹配的标题和地址。Firefox 可能会再次询问历史权限，扩展会在查询结束后释放权限。'),
     decline:t('Decline','拒绝'),allowOnce:t('Allow once','仅本次允许')
   });
-  $('version').textContent='Firefox · v'+version;
+  $('version').textContent='Firefox · v'+ui.displayVersion;
   let active='allowed', current, rulesKey='', pendingHistory=null, historyBusy=false, loading=false, queued=false;
   const saved=()=>notify(t('Saved','已保存'));
   const changeRule=async(kind,entry,remove=false)=>{
@@ -116,13 +120,35 @@
   $('confirm').onclose=()=>{
     if ($('confirm').returnValue==='confirm') changeRule('all',null).catch(failure);
   };
-  const prefs={'group-agent-tabs':'groupAgentTabs','show-requests':'showRequests'};
+  const prefs={'group-agent-tabs':'groupAgentTabs','show-requests':'showRequests','desktop-notifications':'desktopNotifications'};
+  function syncNotifications() {
+    $('desktop-notifications').disabled=!$('show-requests').checked;
+    $('test-notification').disabled=!$('show-requests').checked||!$('desktop-notifications').checked;
+  }
+  $('test-notification').onclick=async()=>{
+    $('test-notification').disabled=true;
+    try {
+      await browser.notifications.create('bcosn-test',{
+        type:'basic',title:'Bcosn Tab Control',
+        iconUrl:browser.runtime.getURL('icons/control.svg'),
+        message:t('Test notification. No website access was requested.','这是一条测试通知。没有申请网站访问权限。')
+      });
+      notify(t('Test sent. If no banner appears, check Windows notifications for Firefox and Do Not Disturb.','测试通知已发送。若没看到横幅，请检查 Windows 的 Firefox 通知和勿扰设置。'));
+    } catch {
+      notify(t('Could not send this notification. Check the add-on permission.','通知未发出，请检查扩展的通知权限。'));
+    } finally {syncNotifications();}
+  };
   async function loadPrefs() {
     const s=await browser.storage.local.get(Object.values(prefs));
     for (const [id,key] of Object.entries(prefs)) {
       $(id).checked=s[key]!==false;
-      $(id).onchange=()=>browser.storage.local.set({[key]:$(id).checked}).catch(failure);
+      $(id).onchange=async()=>{
+        syncNotifications();
+        try {await browser.storage.local.set({[key]:$(id).checked});}
+        catch {$(id).checked=!$(id).checked;syncNotifications();failure();}
+      };
     }
+    syncNotifications();
     if (typeof browser.tabs.group!=='function') {
       $('group-agent-tabs').disabled=true;
       $('group-agent-tabs').checked=false;
