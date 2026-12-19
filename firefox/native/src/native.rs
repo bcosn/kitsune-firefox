@@ -11,8 +11,8 @@ use std::{
     },
     ptr,
     sync::{
-        atomic::{AtomicU64, Ordering},
-        mpsc, Arc, Mutex,
+        atomic::{AtomicU32, AtomicU64, Ordering},
+        mpsc, Arc, Mutex, OnceLock,
     },
     thread,
     time::{Duration, SystemTime, UNIX_EPOCH},
@@ -23,6 +23,11 @@ use windows_sys::Win32::{
     System::{Pipes::*, Threading::*},
 };
 const PIPE: &str = r"\\.\pipe\bcosn.firefox_control.v2";
+const TEST_ID: &str = "BCOSN_FIREFOX_TEST_ID";
+// A native host remembers its parent. The MCP client remembers the last browser
+// identified by firefox_status and refuses to silently switch to a different PID.
+static FIREFOX_PID: OnceLock<Option<u32>> = OnceLock::new();
+static CLIENT_PID: AtomicU32 = AtomicU32::new(0);
 const MAX_INPUT: usize = 16 * 1024 * 1024;
 const MAX_COMMAND: usize = 900 * 1024;
 fn bad(msg: &str) -> io::Error {
@@ -52,11 +57,28 @@ fn firefox(v: &Value) -> io::Result<()> {
     frame_out(io::stdout().lock(), v, MAX_COMMAND)
 }
 
-fn pipe_name() -> Vec<u16> {
-    PIPE.encode_utf16().chain([0]).collect()
+pub fn channel() -> &'static str {
+    if env::var_os(TEST_ID).is_some() {
+        "isolated_test"
+    } else {
+        "desktop"
+    }
+}
+fn pipe_for(test: Option<&str>) -> io::Result<String> {
+    match test {
+        None => Ok(PIPE.to_owned()),
+        Some(id) if id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()) => {
+            Ok(format!("{PIPE}.test.{id}"))
+        }
+        _ => Err(bad("Invalid isolated Firefox test ID")),
+    }
+}
+fn pipe_name() -> io::Result<String> {
+    let id = env::var_os(TEST_ID);
+    pipe_for(id.as_ref().map(|value| value.to_str().unwrap_or("")))
 }
 fn listen(first: bool) -> io::Result<File> {
-    let name = pipe_name();
+    let name: Vec<u16> = pipe_name()?.encode_utf16().chain([0]).collect();
     let flags = PIPE_ACCESS_DUPLEX
         | if first {
             FILE_FLAG_FIRST_PIPE_INSTANCE
@@ -121,13 +143,14 @@ fn check_peer(pipe: &File, client: bool) -> io::Result<()> {
     Ok(())
 }
 pub fn request(v: &Value) -> io::Result<Value> {
+    let path = pipe_name()?;
     let mut attempt = 0;
     let mut pipe = loop {
         let result = OpenOptions::new()
             .read(true)
             .write(true)
             .security_qos_flags(SECURITY_IDENTIFICATION)
-            .open(PIPE);
+            .open(&path);
         match result {
             Ok(file) => break file,
             Err(e) if e.raw_os_error() == Some(ERROR_PIPE_BUSY as i32) && attempt < 12 => {
@@ -138,8 +161,25 @@ pub fn request(v: &Value) -> io::Result<Value> {
         }
     };
     check_peer(&pipe, false)?;
-    frame_out(&mut pipe, v, MAX_COMMAND)?;
-    frame_in(&mut pipe, MAX_INPUT)
+    let status = v["action"] == "localStatus";
+    let expected = CLIENT_PID.load(Ordering::Relaxed);
+    if !status && expected != 0 {
+        let mut cmd = v.clone();
+        cmd["expectedFirefoxPid"] = json!(expected);
+        frame_out(&mut pipe, &cmd, MAX_COMMAND)?;
+    } else {
+        frame_out(&mut pipe, v, MAX_COMMAND)?;
+    }
+    let result = frame_in(&mut pipe, MAX_INPUT)?;
+    if status {
+        if let Some(pid) = result["firefoxPid"]
+            .as_u64()
+            .and_then(|n| u32::try_from(n).ok())
+        {
+            CLIENT_PID.store(pid, Ordering::Relaxed);
+        }
+    }
+    Ok(result)
 }
 
 static EXTENSION: std::sync::OnceLock<Value> = std::sync::OnceLock::new();
@@ -150,6 +190,7 @@ fn local_status() -> Value {
     let version = env!("CARGO_PKG_VERSION");
     json!({
         "connected": ext.is_object(), "transport": "Firefox Native Messaging",
+        "firefoxPid":FIREFOX_PID.get().copied().flatten(), "channel":channel(),
         "version": version, "hostVersion": version, "extensionVersion":ext["version"],
         "versionsMatch": ext["version"].as_str().map(|v| v==version),
         "installType":ext["installType"], "paused":PAUSED.load(Ordering::Relaxed)
@@ -157,6 +198,11 @@ fn local_status() -> Value {
 }
 
 type Pending = Arc<Mutex<HashMap<u64, mpsc::Sender<Value>>>>;
+fn matches_browser(request: &Value, actual: Option<u32>) -> bool {
+    request
+        .get("expectedFirefoxPid")
+        .is_none_or(|expected| actual.is_some_and(|pid| expected.as_u64() == Some(u64::from(pid))))
+}
 static SEQ: AtomicU64 = AtomicU64::new(1);
 static CALLS: AtomicU64 = AtomicU64::new(0);
 fn serve_one(p: &mut File, pending: &Pending) -> io::Result<()> {
@@ -165,6 +211,19 @@ fn serve_one(p: &mut File, pending: &Pending) -> io::Result<()> {
     if cmd["action"] == "localStatus" {
         return frame_out(p, &local_status(), MAX_INPUT);
     }
+    if !matches_browser(&cmd, FIREFOX_PID.get().copied().flatten()) {
+        return frame_out(
+            p,
+            &json!({
+                "error":"The connected Firefox process changed. Check firefox_status and confirm the intended browser before proceeding.",
+                "code":"firefox_process_changed","retryable":false
+            }),
+            MAX_INPUT,
+        );
+    }
+    cmd.as_object_mut()
+        .ok_or_else(|| bad("Invalid command"))?
+        .remove("expectedFirefoxPid");
     let id = SEQ.fetch_add(1, Ordering::Relaxed);
     cmd["id"] = json!(id);
     let (tx, rx) = mpsc::channel();
@@ -187,6 +246,7 @@ fn serve_one(p: &mut File, pending: &Pending) -> io::Result<()> {
     frame_out(p, &answer, MAX_INPUT)
 }
 pub fn host() -> io::Result<()> {
+    let _ = FIREFOX_PID.set(crate::start::firefox_parent());
     let mut pipe = match listen(true) {
         Ok(p) => p,
         Err(e) => {
@@ -262,6 +322,26 @@ pub fn host() -> io::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn isolated_test_never_falls_back_to_desktop() {
+        let a = pipe_for(Some("11112222333344445555666677778888")).unwrap();
+        let b = pipe_for(Some("11112222333344445555666677778889")).unwrap();
+        assert_eq!(pipe_for(None).unwrap(), PIPE);
+        assert_ne!(a, b);
+        assert_ne!(a, PIPE);
+        for invalid in ["", "abc", r"..\desktop", "zzzzzzzzzzzzzzzzzzzzzzzzzzzzzzzz"] {
+            assert!(pipe_for(Some(invalid)).is_err());
+        }
+    }
+    #[test]
+    fn reject_changed_or_unidentified_browser() {
+        let pinned = json!({"expectedFirefoxPid":123});
+        assert!(matches_browser(&pinned, Some(123)));
+        assert!(!matches_browser(&pinned, Some(124)));
+        assert!(!matches_browser(&pinned, None));
+        assert!(!matches_browser(&json!({"expectedFirefoxPid":null}), None));
+        assert!(matches_browser(&json!({}), Some(123)));
+    }
     #[test]
     fn framing() {
         let mut v = Vec::new();

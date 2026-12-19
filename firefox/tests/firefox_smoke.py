@@ -1,5 +1,6 @@
-"""Isolated Windows integration test. A daily browser must not have an active native connection."""
-import json,os,subprocess,sys,tempfile,threading,time,unittest
+"""Use a unique native pipe per fixture. Never send page operations to the desktop pipe."""
+import json,os,secrets,subprocess,sys,tempfile,threading,time,unittest
+from unittest.mock import patch
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from zipfile import ZipFile
@@ -35,12 +36,18 @@ class PackageTest(unittest.TestCase):
             self.assertFalse(any(n.endswith((".exe",".py",".cmd",".ps1")) for n in build.namelist()))
 
 def status():
-    return json.loads(subprocess.check_output([str(EXE),'--status'],timeout=6))['connected']
+    info=json.loads(subprocess.check_output([str(EXE),'--status'],timeout=6))
+    if info.get('channel') != 'isolated_test':
+        raise AssertionError('Tests require an isolated native channel. Update the host before running them.')
+    return info
 
 @unittest.skipUnless(h.BROWSER and EXE.is_file(),"needs registered Rust host and KITSUNE_E2E_BROWSER")
 class Smoke(unittest.TestCase):
     def setUp(self):
-        self.assertFalse(status(),"An existing Firefox profile is connected. Stop test to protect it.")
+        env=patch.dict(os.environ,BCOSN_FIREFOX_TEST_ID=secrets.token_hex(16))
+        env.start()
+        self.addCleanup(env.stop)
+        self.assertFalse(status()['connected'],"The new test channel is already occupied.")
         self.tmp=tempfile.TemporaryDirectory()
         self.addCleanup(self.tmp.cleanup)
         root=Path(self.tmp.name)
@@ -56,18 +63,30 @@ class Smoke(unittest.TestCase):
         self.url='http://127.0.0.1:'+str(self.site.server_port)
 
     def start(self):
-        ff=h.RealBrowser(h.BROWSER,Path(self.tmp.name)/'isolated',None,{}, {})
-        self.addCleanup(ff.stop)
-        ff.start()
-        for _ in range(45):
-            if status():break
-            time.sleep(.2)
-        else:self.fail('Rust native port did not connect. '+ff.log()[-650:])
+        self.browser=self.start_browser('isolated')
         self.client=subprocess.Popen([str(EXE),'--mcp'],stdin=subprocess.PIPE,stdout=subprocess.PIPE,encoding='utf8')
         self.addCleanup(self.shutdown)
         self.i=0
         self.assertEqual(self.rpc('initialize',{'protocolVersion':'2025-11-25'})['serverInfo']['version'],json.loads((self.folder/'manifest.json').read_text(encoding='utf8'))['version'])
         self.assertEqual(len(self.rpc('tools/list',{})['tools']),20)
+        connected=self.call('firefox_status')
+        self.assertEqual(connected['channel'],'isolated_test')
+        self.assertEqual(connected['firefoxPid'],status()['firefoxPid'])
+
+    def start_browser(self, name):
+        ff=h.RealBrowser(h.BROWSER,Path(self.tmp.name)/name,None,{}, {})
+        self.addCleanup(ff.stop)
+        ff.start()
+        for _ in range(45):
+            info=status()
+            if info['connected']:break
+            time.sleep(.2)
+        else:self.fail('Rust native port did not connect. '+ff.log()[-650:])
+        import psutil
+        fixture=psutil.Process(ff.process.pid)
+        owned={fixture.pid,*(p.pid for p in fixture.children(recursive=True))}
+        self.assertIn(info['firefoxPid'],owned,'The native host must belong to this exact test fixture.')
+        return ff
 
     def shutdown(self):
         self.client.stdin.close()
@@ -94,6 +113,28 @@ class Smoke(unittest.TestCase):
         self.assertTrue(info['versionsMatch'])
         self.assertEqual(info['extensionVersion'],json.loads((self.folder/'manifest.json').read_text(encoding='utf8'))['version'])
         self.assertEqual(info['extensionVersion'],info['hostVersion'])
+        self.assertIsInstance(self.call('browser_tabs',action='list')['tabs'],list)
+
+    def test_channel_isolation(self):
+        self.start()
+        initial=self.call('firefox_status')
+        with patch.dict(os.environ,BCOSN_FIREFOX_TEST_ID=secrets.token_hex(16)):
+            self.assertFalse(status()['connected'])
+        self.assertEqual(status()['firefoxPid'],initial['firefoxPid'])
+
+    def test_new_browser_requires_fresh_status(self):
+        self.start()
+        first=self.call('firefox_status')['firefoxPid']
+        self.browser.stop()
+        for _ in range(30):
+            if not status()['connected']:break
+            time.sleep(.1)
+        else:self.fail('Previous fixture is still connected')
+        self.start_browser('replacement')
+        self.assertNotEqual(status()['firefoxPid'],first)
+        self.denied('browser_tabs','firefox_process_changed',action='list')
+        current=self.call('firefox_status')
+        self.assertEqual(current['firefoxPid'],status()['firefoxPid'])
         self.assertIsInstance(self.call('browser_tabs',action='list')['tabs'],list)
 
     def test_2_approvals_and_interaction(self):

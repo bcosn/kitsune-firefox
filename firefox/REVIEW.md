@@ -63,6 +63,8 @@ The installer writes the executable and a host manifest under the user's Documen
 
 The extension reports its manifest version when the native port opens. After startup, run `--status` and verify that both `hostVersion` and `extensionVersion` are 0.11.0 and `versionsMatch` is true. The legacy `version` field denotes the host. A disconnected host cannot determine the extension version. Close the previous MCP client and Firefox before replacing binaries, then start fresh processes. The local pipe verifies peer executable paths.
 
+The Windows host identifies its Firefox parent using process names and IDs only. Compare `firefoxPid` with the browser process shown by `about:processes` in the intended profile. Several windows may share this PID. The host does not inspect personal profile files, window titles or browser command lines to identify its parent. The `desktop` channel is the default transport, not proof of the selected profile. The automated suite uses a separate `isolated_test` pipe per fixture and checks the parent against the process tree it started. A status query in an MCP session pins the observed Firefox PID. If a different browser connects before the next command, the host refuses it with `firefox_process_changed`. Check the new PID using `firefox_status` before continuing.
+
 ## Functional test for reviewers
 
 1. Install the companion in a disposable Windows user account. Use just one Firefox desktop profile with the add-on active. Install the submitted ZIP as a temporary extension or install the signed XPI. Open its toolbar popup. The indicator refers to local host connectivity.
@@ -81,6 +83,7 @@ Send the following lines to the running executable one at a time. Stop the progr
 {"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-11-25","capabilities":{},"clientInfo":{"name":"review","version":"1"}}}
 {"jsonrpc":"2.0","method":"notifications/initialized"}
 {"jsonrpc":"2.0","id":2,"method":"tools/list"}
+{"jsonrpc":"2.0","id":20,"method":"tools/call","params":{"name":"firefox_status","arguments":{}}}
 {"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"browser_navigate","arguments":{"url":"https://example.org/"}}}
 {"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"browser_navigate","arguments":{"url":"https://example.org/","foreground":true}}}
 {"jsonrpc":"2.0","id":5,"method":"tools/call","params":{"name":"browser_snapshot","arguments":{"tab_id":123}}}

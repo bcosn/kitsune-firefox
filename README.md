@@ -36,7 +36,9 @@ cargo build --release --locked --manifest-path firefox/native/Cargo.toml
 
 单独构建扩展仅依赖 Python 标准库。运行 `py -3.12 scripts/package_firefox.py` 会生成未签名 ZIP、审核源码并在新的目录中验证重建结果。添加 `--exe firefox/native/target/release/firefox-codex.exe` 可在 Windows 构建机上生成带本机程序和依赖许可的完整包。
 
-完整测试还需要 Node.js 及项目的 Python 测试依赖。真实浏览器测试仅使用隔离的临时配置和本机测试网页。测试前请确保没有其他配置连接到新版主机。
+完整测试还需要 Node.js 及项目的 Python 测试依赖。真实浏览器测试仅使用隔离的临时配置和本机测试网页。每个测试使用独立命名管道，先核对 Firefox 主进程号，无法核实时停止。测试连接与日常连接分开。
+
+日常使用时，先检查 `firefox_status`。字段 `channel` 应为 `desktop`，`firefoxPid` 应与目标 Firefox 的主进程号一致。可在目标窗口打开 `about:processes` 查看主进程。通道本身不能证明使用了哪个个人配置。查询状态后，若连接换到其他 Firefox 进程，主机会拒绝后续网页操作，需重新核对状态。
 
 ```powershell
 node --test firefox/tests/access.test.cjs

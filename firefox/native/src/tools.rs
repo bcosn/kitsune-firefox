@@ -19,7 +19,7 @@ pub fn list() -> Vec<Value> {
     );
     add(
         "firefox_status",
-        "Check the Firefox native connection without opening or reading tabs.",
+        "Check native connectivity, channel and Firefox parent PID without opening or reading tabs. Verify the intended instance before acting.",
         json!({}),
         vec![],
     );
@@ -266,7 +266,7 @@ pub fn connection_status() -> Value {
                     ("host_mismatch","The client could not verify the host. Restart the MCP client and Firefox after updating both components."),
                 _ => ("connection_error","Check the toolbar popup and retry the connection.")
             };
-            json!({"connected":false,"hostVersion":null,"clientVersion":client,"extensionVersion":null,"versionsMatch":null,"code":code,"detail":detail})
+            json!({"connected":false,"channel":native::channel(),"firefoxPid":null,"hostVersion":null,"clientVersion":client,"extensionVersion":null,"versionsMatch":null,"code":code,"detail":detail})
         }
     }
 }

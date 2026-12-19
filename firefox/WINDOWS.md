@@ -33,6 +33,13 @@ $dir = Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Codex\FirefoxCon
 
 连接后检查 `connected`、`versionsMatch` 和 `paused`。正常值依次为 true、true、false。`clientVersion` 是 MCP 客户端程序版本，`hostVersion` 与 `extensionVersion` 分别为连接主机和扩展上报版本。断开后未验证的字段显示 null。如果旧会话仍报告旧的主机版本或 `failed to fill whole buffer`，请完全退出旧 Codex 客户端后重新打开。
 
+## 核对操作落在哪个窗口
+
+1. 在要使用的 Firefox 窗口打开 `about:processes`，找到 Firefox 主进程的数字编号。不要使用网页内容子进程的编号。
+2. 核对同一客户端的 `firefox_status` 或上述命令返回的 `firefoxPid`。数字相同说明主机由该 Firefox 进程启动。同一个配置的多个窗口可能共用一个主进程，操作时仍须使用对应的标签页编号。
+3. 日常连接的 `channel` 应为 `desktop`。自动化套件使用 `isolated_test`。通道名称无法确认你选择的个人配置。若进程号对不上，请在错误的配置里停用此扩展，再到日常窗口载入。不要用旧的测试启动器。
+4. 一个 MCP 进程核对状态后，如果扩展改由另一 Firefox 进程连接，后续操作会收到 `firefox_process_changed`。此时先重新查询状态，确认是预期的浏览器后再继续。每次浏览器重启后进程号都可能改变。
+
 ## 移除
 
 从 Firefox 移除扩展并关闭使用中的 Codex 客户端。确认 `[mcp_servers.firefox]` 指向上述 desktop 目录后移除该配置段，或恢复该目录下的上一版 Firefox 配置段备份。当前用户的注册表项为 `Software\Mozilla\NativeMessagingHosts\io.github.bcosn.firefox_control_v2`。确认指向本包的主机清单后再移除注册项和本包文件。保留 Firefox 个人配置。

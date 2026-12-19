@@ -7,7 +7,9 @@ use std::{
     time::Duration,
 };
 use windows_sys::Win32::{Foundation::*, System::Diagnostics::ToolHelp::*};
-fn running() -> io::Result<bool> {
+// Only process names and IDs are needed. Do not read command lines, window titles
+// or any profile files to identify the browser that launched the native host.
+fn browser_processes() -> io::Result<(Vec<u32>, Option<u32>)> {
     unsafe {
         let h = CreateToolhelp32Snapshot(TH32CS_SNAPPROCESS, 0);
         if h == INVALID_HANDLE_VALUE {
@@ -16,22 +18,32 @@ fn running() -> io::Result<bool> {
         let mut rec: PROCESSENTRY32W = std::mem::zeroed();
         rec.dwSize = std::mem::size_of::<PROCESSENTRY32W>() as u32;
         let mut ok = Process32FirstW(h, &mut rec);
-        let mut found = false;
+        let mut browsers = Vec::new();
+        let mut parent = None;
         while ok != 0 {
+            if rec.th32ProcessID == std::process::id() {
+                parent = Some(rec.th32ParentProcessID);
+            }
             let n = rec
                 .szExeFile
                 .iter()
                 .position(|c| *c == 0)
                 .unwrap_or(rec.szExeFile.len());
             if String::from_utf16_lossy(&rec.szExeFile[..n]).eq_ignore_ascii_case("firefox.exe") {
-                found = true;
-                break;
+                browsers.push(rec.th32ProcessID);
             }
             ok = Process32NextW(h, &mut rec);
         }
         CloseHandle(h);
-        Ok(found)
+        Ok((browsers, parent))
     }
+}
+fn running() -> io::Result<bool> {
+    Ok(!browser_processes()?.0.is_empty())
+}
+pub fn firefox_parent() -> Option<u32> {
+    let (browsers, parent) = browser_processes().ok()?;
+    parent.filter(|pid| browsers.contains(pid))
 }
 pub fn start() -> io::Result<Value> {
     let reused = running()?;
