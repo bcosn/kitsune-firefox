@@ -22,7 +22,7 @@ use windows_sys::Win32::{
     Storage::FileSystem::*,
     System::{Pipes::*, Threading::*},
 };
-const PIPE: &str = r"\\.\pipe\bcosn.firefox_control.v2";
+const PIPE: &str = r"\\.\pipe\bcosn.firefox_control.v3";
 const TEST_ID: &str = "BCOSN_FIREFOX_TEST_ID";
 // A native host remembers its parent. The MCP client remembers the last browser
 // identified by firefox_status and refuses to silently switch to a different PID.
@@ -163,9 +163,12 @@ pub fn request(v: &Value) -> io::Result<Value> {
     check_peer(&pipe, false)?;
     let status = v["action"] == "localStatus";
     let expected = CLIENT_PID.load(Ordering::Relaxed);
-    if !status && expected != 0 {
+    if !status {
         let mut cmd = v.clone();
-        cmd["expectedFirefoxPid"] = json!(expected);
+        if expected != 0 {
+            cmd["expectedFirefoxPid"] = json!(expected);
+        }
+        cmd["clientVersion"] = json!(env!("CARGO_PKG_VERSION"));
         frame_out(&mut pipe, &cmd, MAX_COMMAND)?;
     } else {
         frame_out(&mut pipe, v, MAX_COMMAND)?;
@@ -211,6 +214,20 @@ fn serve_one(p: &mut File, pending: &Pending) -> io::Result<()> {
     if cmd["action"] == "localStatus" {
         return frame_out(p, &local_status(), MAX_INPUT);
     }
+    if cmd["clientVersion"] != env!("CARGO_PKG_VERSION")
+        || !EXTENSION
+            .get()
+            .is_some_and(|ext| ext["version"] == env!("CARGO_PKG_VERSION"))
+    {
+        return frame_out(
+            p,
+            &json!({
+                "error":"Update the Firefox add-on, host and MCP client together.",
+                "code":"version_mismatch","retryable":false
+            }),
+            MAX_INPUT,
+        );
+    }
     if !matches_browser(&cmd, FIREFOX_PID.get().copied().flatten()) {
         return frame_out(
             p,
@@ -221,9 +238,9 @@ fn serve_one(p: &mut File, pending: &Pending) -> io::Result<()> {
             MAX_INPUT,
         );
     }
-    cmd.as_object_mut()
-        .ok_or_else(|| bad("Invalid command"))?
-        .remove("expectedFirefoxPid");
+    let fields = cmd.as_object_mut().ok_or_else(|| bad("Invalid command"))?;
+    fields.remove("expectedFirefoxPid");
+    fields.remove("clientVersion");
     let id = SEQ.fetch_add(1, Ordering::Relaxed);
     cmd["id"] = json!(id);
     let (tx, rx) = mpsc::channel();
@@ -258,7 +275,10 @@ pub fn host() -> io::Result<()> {
     };
     // Announce the pipe to MCP clients only after Firefox has identified this build.
     let mut input = io::stdin().lock();
-    firefox(&json!({"type":"ready","version":env!("CARGO_PKG_VERSION")}))?;
+    firefox(&json!({
+        "type":"ready","version":env!("CARGO_PKG_VERSION"),
+        "channel":channel(),"firefoxPid":FIREFOX_PID.get().copied().flatten()
+    }))?;
     let hello = frame_in(&mut input, 4096)?;
     if hello["type"] != "extensionVersion"
         || !hello["version"]

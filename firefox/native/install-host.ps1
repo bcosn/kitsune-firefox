@@ -1,8 +1,8 @@
 [CmdletBinding()]
 param([string]$Binary=(Join-Path $PSScriptRoot 'firefox-codex.exe'))
 $ErrorActionPreference='Stop'
-$hostName='io.github.bcosn.firefox_control_v2'
-$root=Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Codex\FirefoxControl\desktop'
+$hostName='io.github.bcosn.firefox_control_v3'
+$root=Join-Path ([Environment]::GetFolderPath('MyDocuments')) 'Codex\FirefoxControl\desktop\0.12.0'
 $destination=Join-Path $root 'firefox-codex.exe'
 $manifest=Join-Path $root "$hostName.json"
 $key="HKCU:\Software\Mozilla\NativeMessagingHosts\$hostName"

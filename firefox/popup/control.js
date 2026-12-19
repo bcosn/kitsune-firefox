@@ -29,8 +29,12 @@
     refresh();
   }
   $('gear').onclick=()=>switchView(true);
+  browser.windows.getCurrent().then(win=>{
+    $('window-number').textContent='#'+win.id;
+  }).catch(()=>{$('window-number').textContent='—';});
   $('back').onclick=()=>switchView(false);
   $('settings').onclick=settings;
+  $('open-share').onclick=()=>browser.sidebarAction.open().then(()=>window.close()).catch(failure);
   document.addEventListener('keydown',e=>{
     if (e.key==='Escape' && !$('controls').hidden) {
       e.preventDefault();
@@ -58,6 +62,16 @@
   browser.storage.local.get('agentTabIdleMinutes').then(s=>{$('idle').value=String(s.agentTabIdleMinutes??5);});
   $('idle').onchange=()=>browser.storage.local.set({agentTabIdleMinutes:Number($('idle').value)}).catch(failure);
   const close=$('close-all');
+  $('keep-all').onclick=async()=>{
+    const ids=(current?.tabs||[]).map(tab=>tab.id);
+    if (!ids.length) return;
+    $('keep-all').disabled=true;
+    try {
+      const result=await rpc('keepTabs',{tabIds:ids});
+      notify(t('Tabs returned to you · ','已交还标签页 · ')+result.kept);
+    } catch {failure();}
+    finally {await refresh();}
+  };
   let armed=false,armTimer;
   close.onclick=async()=>{
     if (!armed) {
@@ -114,15 +128,31 @@
     return card;
   }
   function siteRequest(r) {
+    const where=r.windowId?' · '+t('Window ','窗口 ')+r.windowId:'';
+    if(r.action==='receiveShare') {
+      const card=promptCard(t('Send this share?','发送这份分享吗？')+where+' · #'+r.tabId,r.site,
+        t('Send the title, address, excerpt and question to this client once. No website access is granted.',
+          '仅本次发送标题、地址、摘录和问题给此客户端。此操作不会授权访问网站。'),r.expires);
+      card.append(el('p',r.query));
+      if(r.referenceSites?.length) card.append(el('p',t('Also shares titles and addresses from ','同时分享以下标签页的标题和地址　')+r.referenceSites.join(' · ')));
+      const decide=choice=>()=>rpc('decideSite',{id:r.id,choice});
+      return choices(card,[[decline,decide('deny'),'secondary','deny'],
+        [t('Send once','发送一次'),decide('send'),'primary','send']]);
+    }
     const history=r.action==='historySearch';
-    const card=promptCard(history?t('Search browsing history','搜索浏览历史'):actionNames[r.action]||t('Use website','使用网站'),
+    const suffix=where+(r.batch?' · '+r.batch.index+'/'+r.batch.total:'')+(r.tabId?' · #'+r.tabId:'');
+    const card=promptCard(history?t('Search browsing history','搜索浏览历史'):(actionNames[r.action]||t('Use website','使用网站'))+suffix,
       history?r.query:r.site,history?t('Review this search in Settings. Access is for one search only.','请在设置中核对搜索内容。仅授权这一次查询。'):
-      t('Allow Codex to use this site? Page content may be sent to your model.','允许 Codex 使用此网站吗？内容可能发送给模型。'),r.expires);
+      t('Allow access? Your model may receive page content.','允许 Codex 使用此网站吗？内容可能发送给模型。'),r.expires);
     const decide=choice=>()=>rpc('decideSite',{id:r.id,choice});
     const items=[[decline,decide('deny'),'','deny']];
     if (history) items.push([t('Review search','查看查询'),settings,'primary','review']);
-    else items.push([session,decide('session'),'secondary','session'],
-      [t('Always allow','始终允许'),decide('site'),'primary','site']);
+    else {
+      card.classList.add('site-request');
+      items.push([yes,decide('once'),'primary','once'],
+        [session,decide('session'),'secondary','session'],
+        [t('Always on this site','始终允许此网站'),decide('site'),'secondary','site']);
+    }
     return choices(card,items);
   }
   function handoffRequest(r) {
@@ -155,7 +185,8 @@
       const tab=await browser.tabs.update(r.id,{active:true});
       await browser.windows.update(tab.windowId,{focused:true});
     });
-    open.title=r.site||'';
+    open.title=[r.site,r.windowId?t('Window ','窗口 ')+r.windowId:'','#'+r.id].filter(Boolean).join(' · ');
+    open.classList.toggle('active-target',!!r.active);
     row.append(open,button(r.handoff?revoke:t('Keep','保留'),release(r.id)));
     return row;
   }
@@ -189,6 +220,7 @@
       connected?t('Connected','已连接'):t('Disconnected','未连接');
     $('description').textContent=paused?t('Browser control is paused.','浏览器控制已暂停。'):
       mismatch?t('Update the extension and local host together.','请同步更新扩展和本机程序。'):
+      connected&&s.channel==='isolated_test'?t('Isolated test window.','当前是隔离测试窗口。'):
       connected?t('Control Firefox with Codex.','使用 Codex 控制 Firefox。'):
       reason==='profile_busy'?t('Another Firefox profile may be connected.','其他 Firefox 配置可能已占用连接。'):
       t('Check that the local host is installed.','请检查本机程序是否已安装。');
@@ -208,6 +240,9 @@
     $('pause-switch').disabled=false;
     list('targets',tabs,target);
     $('count').textContent=String(tabs.length);
+    $('keep-all').disabled=!tabs.length;
+    $('browser-pid').textContent=connected&&s.firefoxPid?
+      (s.channel==='isolated_test'?t('Test','测试'):t('Desktop','桌面'))+' · '+s.firefoxPid:'—';
     const ids=tabs.filter(r=>!r.handoff&&!r.pinned).map(r=>r.id).join(',');
     if (close.dataset.tabs!==ids) {
       clearTimeout(armTimer);
@@ -218,6 +253,7 @@
     close.disabled=!ids;
     $('native').textContent=hostVersion?'v'+hostVersion:'—';
     $('calls').textContent=connected?String(s.calls??0):'—';
+    $('last-active').title=labels.lastActive;
     const sec=Math.floor((Date.now()-s.lastActivity)/1000);
     $('last-active').textContent=!s.lastActivity?'—':sec<10?t('Just now','刚刚'):
       sec<60?sec+t('s ago',' 秒前'):sec<3600?Math.floor(sec/60)+t(' min ago',' 分钟前'):Math.floor(sec/3600)+t(' hr ago',' 小时前');

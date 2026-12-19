@@ -42,7 +42,14 @@ def package():
         }
         unused = {"cookies", "browsingData", "clipboardRead", "clipboardWrite", "downloads", "theme"}
         manifest["permissions"] = [p for p in manifest["permissions"] if p not in unused]
-        manifest["permissions"].append("nativeMessaging")
+        manifest["permissions"].extend(["nativeMessaging", "menus"])
+        manifest["incognito"] = "not_allowed"
+        manifest["sidebar_action"] = {
+            "default_title": "Bcosn Tab Control",
+            "default_panel": "sidebar/share.html",
+            "default_icon": "icons/control.svg",
+            "open_at_install": False,
+        }
         manifest["optional_permissions"] = ["history"]
         manifest["options_ui"]["open_in_tab"] = True
         manifest["icons"] = {"48":"icons/control.svg","96":"icons/control.svg"}
@@ -57,11 +64,13 @@ def package():
         )
         manifest["browser_action"]["default_title"] = "Bcosn Tab Control · Codex"
         manifest["background"]["scripts"].insert(0,"background/native-port.js")
-        manifest["background"]["scripts"].extend(["background/access.js","background/control.js"])
+        manifest["background"]["scripts"].extend(["background/access.js", "background/control.js",
+            "background/indicators.js", "background/context.js"])
         (path / "manifest.json").write_text(json.dumps(manifest, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
         source = ROOT / "firefox"
         shutil.rmtree(path / "popup")
         shutil.copytree(source / "popup", path / "popup")
+        shutil.copytree(source / "sidebar", path / "sidebar")
         shutil.rmtree(path / "icons")
         shutil.copytree(source / "icons", path / "icons")
         for item in ["ui.css", "ui.js"]:
@@ -69,9 +78,29 @@ def package():
         shutil.copy2(source / "access.js", path / "background")
         shutil.copy2(source / "control.js", path / "background")
         shutil.copy2(source / "native-port.js", path / "background")
+        for item in ["indicators.js", "context.js"]:
+            shutil.copy2(source / item, path / "background")
         bg = path / "background/background.js"
         code = bg.read_text(encoding="utf-8")
         changes = [
+            # Keep every tab of one request in the normal window chosen before
+            # approval. A closed target must never fall back to another window.
+            ("async function createTab(url, { wait = false, timeout = 15000, ownerId = null } = {}) {",
+             "async function createTab(url, { wait = false, timeout = 15000, ownerId = null, windowId = null } = {}) {"),
+            ("    const windowId = await lastFocusedWindowId();",
+             """    const win = Number.isSafeInteger(windowId) ? await browser.windows.get(windowId).catch(() => null) : null;
+    if (!win || !isNewTabWindow(win)) return { error:'The selected Firefox window is unavailable.', code:'window_unavailable', retryable:false };"""),
+            ("""    // The chosen window may close before tabs.create; then the browser picks one.
+    const tab = windowId == null ? await browser.tabs.create(createProps)
+      : await browser.tabs.create({ ...createProps, windowId, ...(index == null ? {} : { index }) })
+        .catch(() => browser.tabs.create(createProps));""",
+             """    const tab = await browser.tabs.create({ ...createProps, windowId, ...(index == null ? {} : { index }) })
+      .catch(() => null);
+    if (!tab) return { error:'Could not open a tab in the selected window.', code:'tab_creation_failed', retryable:false };"""),
+            ("  const value = agentTabOwners.get(tabId) == null ?",
+             "  globalThis.controlIndicators?.render(tabId);\n  const value = agentTabOwners.get(tabId) == null ?"),
+            ("  agentTabs.delete(tabId);\n  agentTabOwners.delete(tabId);\n  browser.sessions?.removeTabValue",
+             "  agentTabs.delete(tabId);\n  agentTabOwners.delete(tabId);\n  globalThis.controlIndicators?.render(tabId);\n  browser.sessions?.removeTabValue"),
             ("const WS_URL = 'ws://127.0.0.1:47652';", "// Native messaging only."),
             ("new WebSocket(WS_URL)", "new FirefoxNativePort()"),
             ("function cleanup() {\n  popupUsage", "function cleanup() {\n  if (ws) codexControl.clear();\n  popupUsage"),
@@ -141,6 +170,7 @@ const DEFAULT_APPROVAL_TOOLS = ['browser_click','browser_press_key','browser_fil
             if body.count(before) != 1:
                 raise ValueError("Sensitive field hook changed: " + before)
             body = body.replace(before, after)
+        body += "\n;\n" + (source / "excerpt.js").read_text(encoding="utf8")
         content.write_text(body, encoding="utf8")
         check_signed(path)
         return write_zip(path, out)

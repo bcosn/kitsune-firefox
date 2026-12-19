@@ -18,7 +18,8 @@ function fixture() {
     set: async values=>Object.assign(settings,structuredClone(values))
   };
   const browser={
-    runtime:{id:sender.id,getURL:file=>'moz-extension://test/'+file,onMessage:{addListener:f=>{listener=f;}}},
+    runtime:{id:sender.id,getManifest:()=>({version:'test'}),getURL:file=>'moz-extension://test/'+file,onMessage:{addListener:f=>{listener=f;}}},
+    windows:{get:async id=>({id,type:'normal',incognito:false})},
     permissions:{
       contains:async()=>historyAllowed,
       remove:async()=>{historyAllowed=false;return true;}
@@ -27,7 +28,9 @@ function fixture() {
   };
   let opened=0;
   const context=vm.createContext({
-    URL,browser,ws:socket,paused:false,crypto:{randomUUID},desktopConnection:{},popupUsage:{},
+    URL,browser,ws:socket,paused:false,crypto:{randomUUID},desktopConnection:{hostVersion:'test'},popupUsage:{},
+    lastFocusedWindowId:async()=>1,agentWindowRecord:()=>false,isNewTabWindow:w=>w.type==='normal'&&!w.incognito,
+    tabDocuments:new Map(),
     setTimeout:(fn,ms)=>{timers.set(fn,ms);return fn;},clearTimeout:fn=>timers.delete(fn),
     pausedLoaded:Promise.resolve(),optionsDeniedDomainsLoaded:Promise.resolve(),agentTabsRestored:Promise.resolve(),
     validOwnerId:id=>typeof id==='string',approvalTools:async()=>[],KITSUNE_TOOL_GROUPS:{core:['browser_navigate']},
@@ -64,7 +67,8 @@ function fixture() {
   };
   const decide=(id,choice,from)=>post('decideSite',{id,choice},from);
   const rule=(kind,entry,remove=false)=>post('changeRule',{kind,entry,remove});
-  return {post,command,end,history,request,decide,rule,timers,api,settings,
+  const dispatch=details=>api.dispatch({sessionId:'chat',ownerId:'chat',...details},socket);
+  return {post,command,end,history,request,decide,rule,timers,api,settings,context,dispatch,
     allowed:()=>historyAllowed,grant:()=>{historyAllowed=true;},searches:()=>searches,
     opened:()=>opened,rules:vm.runInContext('accessRules',context)};
 }
@@ -79,6 +83,157 @@ test('Host normalization rejects paths, credentials and deceptive URLs',()=>{
   }
   assert.equal(rules.denied('https://notexample.org',['example.org']),false);
   assert.equal(rules.denied('https://a.example.org.',['example.org']),true);
+});
+
+test('A batch picks one normal window before approval and rejects mismatched builds',async()=>{
+  const f=fixture();
+  let focus=42;
+  const created=[];
+  f.context.lastFocusedWindowId=async()=>focus;
+  f.context.handleCommand=async c=>({ok:true,tabId:created.push(c.windowId)});
+  f.context.browser.windows.get=async id=>({id,type:id===3?'popup':'normal',incognito:id===2});
+  const batch=windowId=>f.dispatch({action:'openMany',mcpTool:'browser_open_tabs',windowId,
+    urls:['https://example.org/first','https://example.org/second']});
+  for(const id of [0,2,3,-1]) assert.equal((await batch(id)).code,'window_unavailable');
+  const waiting=batch();
+  await new Promise(resolve=>setImmediate(resolve));
+  const {requests}=await f.post('controlStatus');
+  assert.equal(requests.length,2);
+  assert.ok(requests.every(r=>r.windowId===42));
+  focus=55;
+  await f.decide(requests[0].id,'session');
+  assert.equal((await waiting).completed,2);
+  assert.deepEqual(created,[42,42]);
+  await batch(71);
+  assert.deepEqual(created,[42,42,71,71]);
+  f.context.desktopConnection.hostVersion='other';
+  assert.equal((await batch()).code,'version_mismatch');
+  assert.equal(created.length,4);
+});
+
+test('One use applies to one command, including duplicate origins in a parallel request',async()=>{
+  const f=fixture();
+  const pending=f.dispatch({action:'openMany',mcpTool:'browser_open_tabs',urls:['https://example.org/one','https://example.org/two']});
+  await new Promise(resolve=>setImmediate(resolve));
+  const {requests}=await f.post('controlStatus');
+  assert.equal(requests.length,2);
+  await f.decide(requests[0].id,'once');
+  await f.decide(await f.request(),'deny');
+  const result=await pending;
+  assert.equal(result.completed,1);
+  assert.equal(result.results[0].ok,true);
+  assert.equal(result.results[1].ok,false);
+  assert.equal(result.results[1].decision,'declined');
+  assert.equal(f.opened(),1);
+  assert.equal(f.settings.codexApprovedSites,undefined);
+  assert.equal((await f.post('controlStatus')).temporary.length,0);
+  const next=f.command();
+  await f.decide(await f.request(),'deny');
+  assert.equal((await next).state.decision,'declined');
+});
+
+test('Parallel snapshots run concurrently in input order, even when one tab is blocked',async()=>{
+  const f=fixture();
+  await f.rule('allowed','example.org');
+  await f.rule('blocked','denied.org');
+  f.context.browser.tabs.get=async id=>({id,url:id===3?'https://denied.org/':'https://example.org/'+id+'?secret=hide#private'});
+  let running=0,max=0;
+  f.context.handleCommand=async cmd=>{
+    assert.equal(cmd.mcpTool,'browser_snapshot');
+    assert.equal(cmd.userTabsWritable,false);
+    assert.equal(cmd.selector,'h1');
+    running++;max=Math.max(running,max);
+    await new Promise(resolve=>setTimeout(resolve,cmd.tabId===5?20:1));running--;
+    return {snapshot:'title '+cmd.tabId};
+  };
+  const result=await f.dispatch({action:'readMany',mcpTool:'browser_read_tabs',selector:'h1',tabIds:[5,3,1]});
+  assert.equal(max,2);
+  assert.equal(result.completed,2);
+  assert.equal(result.results[0].snapshot,'title 5');
+  assert.equal(result.results[0].url,'https://example.org/5');
+  assert.equal(result.results[1].code,'site_blocked');
+  assert.equal(result.results[2].snapshot,'title 1');
+  assert.equal(JSON.stringify(result).includes('secret'),false);
+});
+
+test('Unapproved tab listings omit paths, page names and extra properties',async()=>{
+  const f=fixture();
+  f.context.KITSUNE_TOOL_GROUPS.core.push('browser_tabs');
+  f.context.handleCommand=async()=>({tabs:[{id:7,url:'https://example.org/private?user=secret',title:'Private',extra:'secret'}]});
+  const list=()=>f.dispatch({action:'getTabs',mcpTool:'browser_tabs'});
+  const hidden=(await list()).tabs[0];
+  assert.equal(hidden.url,'https://example.org');
+  assert.equal(hidden.title,undefined);
+  assert.equal(hidden.extra,undefined);
+  assert.equal(hidden.restricted,true);
+  await f.rule('allowed','example.org');
+  const visible=(await list()).tabs[0];
+  assert.equal(visible.url,'https://example.org/private');
+  assert.equal(visible.title,'Private');
+});
+
+test('Granting a whole site cannot implicitly approve a prepared share',async()=>{
+  const f=fixture();
+  f.context.sidebarContext={exchange:async(cmd,session,valid,ask)=>ask({site:'https://example.org',tabId:1,title:'Example',references:[]})};
+  const pending=f.dispatch({action:'sharedContext',mode:'receive',mcpTool:'browser_context'});
+  const share=await f.request();
+  const open=f.command();
+  await new Promise(resolve=>setImmediate(resolve));
+  const {requests}=await f.post('controlStatus');
+  const site=requests.find(r=>r.id!==share);
+  assert.equal((await f.decide(share,'site')).ok,false);
+  await f.decide(site.id,'site');
+  assert.equal((await open).ok,true);
+  assert.equal(await f.request(),share);
+  await f.decide(share,'send');
+  assert.equal(await pending,'send');
+});
+
+test('Redirect results never disclose a new origin, a query or a fragment',async()=>{
+  const f=fixture();
+  await f.rule('allowed','example.org');
+  for(const url of ['https://example.org/test?param=private#hidden','https://another.test/unapproved?private']){
+    f.context.handleCommand=async()=>({ok:true,tabId:1,url});
+    f.context.browser.tabs.get=async id=>({id,url});
+    const result=await f.command();
+    assert.equal(result.tabId,1);
+    assert.equal(JSON.stringify(result).includes('private'),false);
+    if(url.startsWith('https://example.org')) assert.equal(result.url,'https://example.org/test');
+    else{
+      assert.equal(result.code,'destination_changed');
+      assert.equal(result.url,undefined);
+      assert.equal(JSON.stringify(result).includes('another'),false);
+    }
+  }
+});
+
+test('The same URL reloaded during a read cannot supply a replacement result',async()=>{
+  for(const [action,mcpTool] of [['getSnapshot','browser_snapshot'],['screenshot','browser_take_screenshot'],
+    ['find','browser_find'],['waitForElement','browser_wait_for']]){
+    const f=fixture();
+    f.context.KITSUNE_TOOL_GROUPS.core.push(mcpTool);
+    await f.rule('allowed','example.org');
+    f.context.handleCommand=async()=>{
+      f.context.tabDocuments.set(1,42);
+      return {ok:true,data:'new page'};
+    };
+    const r=await f.dispatch({action,mcpTool,tabId:1});
+    assert.equal(r.code,'request_cancelled');
+    assert.equal(r.data,undefined);
+  }
+});
+
+test('A navigation in the middle of a snapshot cancels the result',async()=>{
+  const f=fixture();
+  f.context.KITSUNE_TOOL_GROUPS.core.push('browser_snapshot');
+  await f.rule('allowed','example.org');
+  f.context.handleCommand=async()=>{
+    f.context.browser.tabs.get=async id=>({id,url:'https://another.org/'});
+    return {snapshot:'new page'};
+  };
+  const r=await f.dispatch({action:'getSnapshot',mcpTool:'browser_snapshot',tabId:1});
+  assert.equal(r.code,'request_cancelled');
+  assert.equal(r.snapshot,undefined);
 });
 
 test('Only extension UI can answer and a session grant dies on close',async()=>{

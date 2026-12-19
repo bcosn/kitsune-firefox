@@ -26,19 +26,25 @@ main{padding:10px 12px 8px;color:var(--text);font-size:12px}
 .grant button,#targets button{padding:4px 6px}
 .grant button,#targets button:last-child{font-size:12px;color:var(--text)}
 #controls{overflow:auto;max-height:552px;margin:0 -4px;padding:0 4px;scrollbar-width:thin}
-.nav{position:sticky;top:0;z-index:1;background:var(--paper);display:grid;grid-template-columns:28px 1fr 28px;align-items:center;height:50px}
+.nav{position:sticky;top:0;z-index:1;background:var(--paper);display:grid;grid-template-columns:28px 1fr 28px;align-items:center;height:42px}
 .nav h2{font-size:14px;text-align:center;font-weight:600}
 .panel{padding:3px 12px;margin-bottom:8px;font-size:12px}
-.panel>.row{min-height:37px}
+.panel>.row{min-height:33px}
 .panel>.row+.row{border-top:1px solid var(--line)}
 .panel h3{font:inherit;font-weight:500}
 .panel .link{width:100%;text-align:left;border-radius:0;padding:5px 0}
 .panel button.link:enabled:hover{background:transparent;text-decoration:underline;text-underline-offset:3px}
 #close-all{justify-content:center}
+#keep-all{justify-content:center;color:var(--blue)}
+#browser-pid,#window-number{color:var(--text);font-variant-numeric:tabular-nums}
+.handoff.site-request .actions{display:grid;grid-template-columns:1fr 1fr}
+.handoff.site-request button{font-size:12px;min-height:31px;padding-inline:4px}
+.handoff.site-request .actions{margin-top:9px}
+#targets .active-target::before{content:"";display:inline-block;width:6px;height:6px;border-radius:50%;background:var(--green);vertical-align:2px;margin-right:6px}
 #count,#calls,#last-active,#native,.foot{color:var(--text);font-variant-numeric:tabular-nums}
 #targets{max-height:105px;overflow-y:auto;scrollbar-width:thin}
-#targets .row{margin:2px 0}
+#targets .row{margin:1px 0}
 #targets button:first-child{padding-left:0}
-.foot{font-size:11px;line-height:16px;margin:10px 0 3px;text-align:center}
+.foot{font-size:11px;line-height:16px;margin:6px 0 2px;text-align:center}
 #result{margin:8px 4px 0;color:var(--text)}
 @media(forced-colors:active){.pill{border-color:CanvasText}}

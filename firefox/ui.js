@@ -63,6 +63,10 @@ const ui = (() => {
     appearance:t('Appearance','外观'),system:t('System','跟随系统'),light:t('Light','浅色'),dark:t('Dark','深色'),
     tabs:t('Controlled tabs','受控标签页'),idle:t('Close idle tabs after','闲置后关闭'),
     closeAll:t('Close tabs opened by Codex','关闭 Codex 打开的标签页'),
+    shareTab:t('Share this tab or selection','分享当前标签页或选中文字'),
+    keepAll:t('Return all tabs and keep them open','交还全部标签页并保留页面'),
+    process:t('Firefox process','Firefox 主进程'),
+    thisWindow:t('This window','当前窗口'),
     calls:t('Tool calls','工具调用'),lastActive:t('Last activity','上次活动'),native:t('Local host','本机程序'),
     footer:t('Bcosn Tab Control · Independent Firefox extension','Bcosn Tab Control · 独立社区扩展')
   };

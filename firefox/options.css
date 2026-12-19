@@ -37,5 +37,9 @@ dialog::backdrop{background:rgba(0,0,0,.36)}
 .actions{margin-top:18px}
 .privacy{font-size:13px}
 .privacy span+span{color:var(--text)}
+#guide{scroll-margin-top:16px;outline:none}
+#guide h3{font-size:14px;margin-top:16px}
+#guide a{font-size:13px}
+@media(max-width:400px){.wordmark{font-size:15px}.wordmark svg{flex:none}header{flex-wrap:wrap}}
 #result{position:fixed;left:50%;bottom:24px;transform:translateX(-50%);max-width:88%;box-shadow:0 2px 16px #0002;background:var(--ink);color:var(--paper);border-radius:12px;padding:10px 15px}
 @media(max-width:540px){main{width:calc(100% - 32px);padding-top:20px}header{margin-bottom:24px}#approval-tools{grid-template-columns:1fr}.tabs{gap:14px}h1{font-size:22px}}

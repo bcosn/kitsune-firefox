@@ -47,6 +47,11 @@ pub fn firefox_parent() -> Option<u32> {
 }
 pub fn start() -> io::Result<Value> {
     let reused = running()?;
+    if !reused && crate::native::channel() == "isolated_test" {
+        return Err(io::Error::other(
+            "The isolated test harness must start its own browser.",
+        ));
+    }
     if !reused {
         let link = PathBuf::from(
             env::var_os("ProgramData").ok_or_else(|| io::Error::other("ProgramData not found"))?,

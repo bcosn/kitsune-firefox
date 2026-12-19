@@ -3,6 +3,15 @@
   localize({...labels,
     title:t('Firefox settings','Firefox 设置'),
     subtitle:t('Manage how Codex works in this Firefox profile.','管理 Codex 在当前 Firefox 配置中的操作权限。'),
+    guide:t('Getting started','使用指南'),repo:t('Project on GitHub','GitHub 项目主页'),
+    check:t('Check the connection','确认连接'),
+    checkHelp:t('Install the matching Windows companion, then restart your local Codex client. In Firefox open the toolbar gear and compare the process and window numbers before starting. An isolated test channel never represents a desktop connection.','安装配套的 Windows 本机程序，重新打开 Codex。在 Firefox 的工具栏点齿轮，核对主进程号和窗口号。若显示「测试」，请切回安装了日常版扩展的窗口。'),
+    open:t('Open a page where you can see it','让 Firefox 在前台展示网页'),
+    openHelp:t('Ask Codex to open Wikipedia in this Firefox window and bring it to the front. Include the window number shown under the gear. New tabs normally stay in the background. You can also ask to compare two to six pages. Each new site needs approval unless a rule applies.','在 Codex 中说「用 Firefox 在窗口 1 中打开维基百科，切到前台给我看」，把 1 换成齿轮中显示的窗口号。默认在后台打开，也可以让它并行比较 2 到 6 个页面。逐一核对新网站的访问提示。'),
+    references:t('Ask about selected text or several tabs','询问选中文字或引用多个标签页'),
+    referencesHelp:t('Select text on a web page, right-click and choose Share with Codex in sidebar. Review the excerpt and any tabs you attach, add a question and prepare the share. Ask Codex to read your Firefox share, then choose Send once. For multiple shares copy the matching instruction instead. Web page access is separate.','在网页选中文字，右键选择「在侧栏中交给 Codex」。可用「@ 引用标签页」附加同一窗口其他页面的标题和地址。核对内容、输入问题并生成分享，再对 Codex 说「读取 Firefox 分享」，在工具栏点「发送一次」。如有多份分享，可复制对应指令。读取正文仍须网站授权。'),
+    reconnect:t('After a Firefox restart','重启后找不到扩展'),
+    reconnectHelp:t('Firefox removes temporary add-ons after restart. Reload the matching add-on ZIP using about:debugging in your usual profile. Keep signature checks enabled. A permanent installation requires a signed build.','Firefox 重启时会移除临时扩展。请在日常配置的 about:debugging 页面重新临时载入同一版本的扩展 ZIP。请保留签名检查。永久安装需要签名版。'),
     browser:t('Browser control','浏览器控制'), groups:t('Group new tabs by session','按会话分组新标签页'),
     showRequests:t('Open requests when Firefox is in front','Firefox 在前台时自动显示授权请求'),
     sites:t('Website access','网站访问'), allowAll:t('Always allow all websites','始终允许访问所有网站'),
@@ -14,7 +23,8 @@
     confirm:t('Allow all sites','允许所有网站'),tools:t('Confirm before using','操作前确认'),reset:t('Restore defaults','恢复默认'),
     toolIntro:t('Checked actions require separate approval even on allowed sites. Browser history always requires a new decision.','即使网站已获授权，执行勾选的操作前仍需确认。每次搜索历史记录都要重新确认。'),
     privacy:t('Data and connection','数据与连接'),
-    privacyInfo:t('Tab titles and address paths may be shared before a site prompt. Page text, form state, screenshots and approved history results may reach your MCP client and its model service. Avoid sensitive pages.','列出标签页时，标题和网址路径可能在网站授权前交给客户端。网页文字、表单状态、截图及获准的历史搜索结果可能经 MCP 客户端发送给模型服务。请避开敏感页面。'),
+    privacyInfo:t('Unapproved tab listings show the site and basic tab state. Approved pages, screenshots, shared excerpts, questions and history results may reach your MCP client and its model service. Avoid sensitive content.','未授权标签只列出网站来源与基本状态。获准读取的页面、截图、侧栏分享的摘录和问题、批准的历史结果可能经 MCP 客户端发送给模型服务。请避开敏感内容。'),
+    processHelp:t('Compare this number with the Firefox process in Shift+Esc. Windows in the same profile can share a process.','按 Shift+Esc 核对 Firefox 主进程号。同一配置下的多个窗口可能共用一个进程。'),
     privacyLocal:t('Preferences stay in this Firefox profile. Pausing clears temporary permissions. Work already in progress may finish. Removing access cannot recall previously shared data.','偏好设置保存在当前 Firefox 配置中。暂停后将清除临时权限，已开始的操作可能完成。撤销权限无法收回已发送的数据。'),
     footer:t('Bcosn Tab Control is a community fork of Kitsune, independent of OpenAI and Mozilla.','Bcosn Tab Control 是基于 Kitsune 的社区扩展，与 OpenAI 和 Mozilla 无隶属关系。'),
     installType:t('Installation','安装方式'),history:t('Allow a history search?','允许搜索浏览历史吗？'),
@@ -167,6 +177,8 @@
     try {
       const s=current=await rpc('controlStatus');
       $('native').textContent=s.connected?'v'+s.hostVersion:t('Disconnected','未连接');
+      $('browser-pid').textContent=s.connected&&s.firefoxPid?
+        (s.channel==='isolated_test'?t('Test','测试'):t('Desktop','桌面'))+' · '+s.firefoxPid:'—';
       $('install-type').textContent=({development:t('Temporary','临时加载'),normal:t('Installed','已安装')})[s.installType]||'—';
       $('pause-switch').disabled=$('all').disabled=false;
       $('pause-switch').checked=s.paused;

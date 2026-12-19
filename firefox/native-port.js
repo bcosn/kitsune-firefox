@@ -1,16 +1,17 @@
-// Separate desktop transport. The old web-ext launcher uses the v1 host and cannot
-// claim a v2 session. No debugger, external WebSocket or imported Firefox profile.
-const desktopConnection = {reason:'starting', hostVersion:null, installType:null};
+// Separate channel for the 0.12 host. Previous installations stay untouched.
+const desktopConnection = {reason:'starting',hostVersion:null,installType:null,firefoxPid:null,channel:null};
 class FirefoxNativePort {
   constructor() {
     this.readyState = 0;
-    this.port = browser.runtime.connectNative('io.github.bcosn.firefox_control_v2');
+    this.port = browser.runtime.connectNative('io.github.bcosn.firefox_control_v3');
     this.port.onMessage.addListener(async message => {
       if (this.readyState === 3) return;
       if (message.type === 'unavailable') {
         desktopConnection.reason = message.reason;
       } else if (message.type === 'ready') {
         desktopConnection.hostVersion = message.version;
+        desktopConnection.firefoxPid = Number.isSafeInteger(message.firefoxPid) ? message.firefoxPid : null;
+        desktopConnection.channel = message.channel;
         const self = await browser.management.getSelf().catch(() => null);
         desktopConnection.installType = self?.installType || 'unknown';
         await pausedLoaded;
@@ -31,6 +32,8 @@ class FirefoxNativePort {
       if (this.readyState === 3) return;
       if (desktopConnection.reason !== 'profile_busy') desktopConnection.reason = 'host_unavailable';
       desktopConnection.hostVersion = null;
+      desktopConnection.firefoxPid = null;
+      desktopConnection.channel = null;
       this.readyState = 3;
       this.onclose?.({code:0});
     });

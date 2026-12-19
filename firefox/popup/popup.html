@@ -11,10 +11,10 @@
   <div id="home">
     <header class="brand" title="Bcosn Tab Control · Community extension">
       <svg width="26" height="26" viewBox="0 0 26 26" class="mark" aria-hidden="true">
-        <path d="M5.8 7.7a5 5 0 0 1 8.5-3.4 5 5 0 0 1 7 5.2 5 5 0 0 1-.8 8.4 5.1 5.1 0 0 1-8.5 3.9 5.1 5.1 0 0 1-7.1-5.4 5.1 5.1 0 0 1 .9-8.7Z"/>
-        <path d="m9 10.1 2.2 2.9L9 15.9m5.7-.1h3.2"/>
+        <path d="M6.5 5h12A4.5 4.5 0 0 1 23 9.5v9a4.5 4.5 0 0 1-4.5 4.5h-12A4.5 4.5 0 0 1 2 18.5v-9A4.5 4.5 0 0 1 6.5 5Zm.5-3h11"/>
+        <path d="m7.5 10.8 3.2 3.2-3.2 3.2m6.5-.1h4"/>
       </svg>
-      <h1>Codex</h1>
+      <h1>Bcosn Tab Control</h1>
     </header>
     <main>
       <div class="row status-row">
@@ -26,7 +26,7 @@
           </svg>
         </button>
       </div>
-      <p id="intro"><span id="description"></span> <a target="_blank" rel="noopener noreferrer" href="https://github.com/bcosn/kitsune-firefox#readme" id="learn" data-i="learn"></a></p>
+      <p id="intro"><span id="description"></span> <a target="_blank" rel="noopener noreferrer" href="../options/options.html#guide" id="learn" data-i="learn"></a></p>
       <div class="row"><span id="version"></span><button id="recover" hidden></button></div>
       <div id="requests" aria-live="polite"><section id="websites"></section><section id="handoffs"></section><section id="tool-approvals"></section></div>
       <div id="granted"></div>
@@ -45,17 +45,20 @@
         <select id="appearance"><option value="system" data-i="system"></option><option value="light" data-i="light"></option><option value="dark" data-i="dark"></option></select>
       </div>
       <button class="row link" id="settings"><span data-i="permissions"></span><span aria-hidden="true">↗</span></button>
+      <button class="row link" id="open-share"><span data-i="shareTab"></span><span aria-hidden="true">↗</span></button>
     </section>
     <section class="panel">
       <div class="row"><h3 data-i="tabs"></h3><span id="count"></span></div>
       <div id="targets"></div>
       <div class="row"><label for="idle" data-i="idle"></label><select id="idle"></select></div>
+      <button class="row link" id="keep-all" disabled data-i="keepAll"></button>
       <button class="row link" id="close-all" disabled data-i="closeAll"></button>
     </section>
     <section class="panel">
       <div class="row"><span data-i="native"></span><span id="native"></span></div>
-      <div class="row"><span data-i="calls"></span><span id="calls"></span></div>
-      <div class="row"><span data-i="lastActive"></span><span id="last-active"></span></div>
+      <div class="row"><span data-i="process"></span><span id="browser-pid"></span></div>
+      <div class="row"><span data-i="thisWindow"></span><span id="window-number"></span></div>
+      <div class="row"><span data-i="calls"></span><span><span id="calls"></span> · <span id="last-active"></span></span></div>
     </section>
     <p class="foot" data-i="footer"></p>
   </section>

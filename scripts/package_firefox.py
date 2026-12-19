@@ -26,7 +26,7 @@ def checksums(files):
 def source_zip(out, version, addon, work):
     src = work / "src"
     src.mkdir()
-    for folder in ["extension", "firefox/popup", "firefox/icons", "firefox/native/src"]:
+    for folder in ["extension", "firefox/popup", "firefox/icons", "firefox/native/src", "firefox/sidebar"]:
         for f in sorted((ROOT / folder).rglob("*")):
             if f.is_file() and f.suffix in {".js", ".html", ".css", ".svg", ".json", ".png", ".rs"}:
                 dest = src / f.relative_to(ROOT)
@@ -37,6 +37,7 @@ def source_zip(out, version, addon, work):
         "firefox/native/Cargo.toml", "firefox/native/Cargo.lock",
         "firefox/native/install-codex.ps1", "firefox/native/install-host.ps1",
         "firefox/WINDOWS.md", "firefox/control.js", "firefox/access.js", "firefox/native-port.js",
+        "firefox/context.js", "firefox/excerpt.js", "firefox/indicators.js",
         "firefox/ui.js", "firefox/ui.css", "firefox/options.js", "firefox/options.html", "firefox/options.css",
     ]:
         (src / item).parent.mkdir(exist_ok=True, parents=True)
