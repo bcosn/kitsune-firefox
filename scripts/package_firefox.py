@@ -35,6 +35,9 @@ def source_zip(out, version, addon, work):
                 shutil.copyfile(f, dest)
     for item in [
         "LICENSE", "scripts/build_extension.py", "scripts/build_firefox.py", "scripts/build_firefox_host.py",
+        "scripts/build_firefox_installer.py", "scripts/verify_firefox_xpi.py",
+        "firefox/installer/Icon.cs", "firefox/installer/InstallCore.cs", "firefox/installer/Setup.cs",
+        "firefox/installer/setup.manifest", "firefox/INSTALL.md",
         "firefox/native/Cargo.toml", "firefox/native/Cargo.lock",
         "firefox/native/install-codex.ps1", "firefox/native/install-host.ps1",
         "firefox/WINDOWS.md", "firefox/control.js", "firefox/access.js", "firefox/native-port.js",
@@ -45,7 +48,7 @@ def source_zip(out, version, addon, work):
         shutil.copyfile(ROOT / item, src / item)
     shutil.copyfile(ROOT / "firefox/REVIEW.md", src / "README.md")
     for f in src.rglob("*"):
-        if f.is_file() and f.suffix in {".py", ".rs", ".ps1", ".toml", ".lock", ".md"}:
+        if f.is_file() and f.suffix in {".py", ".rs", ".ps1", ".toml", ".lock", ".md", ".cs", ".manifest"}:
             f.write_bytes(f.read_bytes().replace(b"\r\n", b"\n"))
     archive = write_zip(src, out / f"Firefox-Control-{version}-review-source.zip")
     with ZipFile(archive) as z:

@@ -1,8 +1,10 @@
 # Bcosn Tab Control for Firefox
 
-用本机 Codex 在 Firefox 中查看网页、比较多个标签页、处理选中文字或已加载的视频字幕。**0.12.0 本地测试版**适用于 Windows x64 和 Firefox 142 及以上。扩展需要同版本的 Windows 本机程序，重启后须重新临时载入尚未签名的扩展。
+用本机 Codex 在 Firefox 中查看网页、比较多个标签页、处理选中文字或已加载的视频字幕。**0.12.0** 适用于 Windows x64 和 Firefox 142 及以上。扩展需要同版本的 Windows 本机程序。
 
-[安装与升级](firefox/WINDOWS.md) · [功能对照和限制](firefox/FEATURES.md) · [数据使用与复现](firefox/REVIEW.md) · [Kitsune 上游说明](README.upstream.md) · [MIT 许可](LICENSE)
+[下载发行版](https://github.com/bcosn/kitsune-firefox/releases) · [安装与升级](firefox/INSTALL.md) · [功能对照和限制](firefox/FEATURES.md) · [数据使用与复现](firefox/REVIEW.md) · [Kitsune 上游说明](README.upstream.md) · [MIT 许可](LICENSE)
+
+首次安装请选择 0.12.0 Release 中的 `Firefox-Control-0.12.0-Setup-x64.exe`，然后在 Firefox 中确认添加。已有相同版本的 Windows 本机程序时，只需安装该版本的签名 XPI。Mozilla 签名适用于扩展，Windows EXE 未带 Authenticode 签名。请核对下载来源和发布页的 SHA-256。旧版 0.9.2 无法配合新版主机使用。
 
 ![中英文紧凑弹窗，含浅色和深色主题](firefox/preview.png)
 
@@ -40,12 +42,21 @@ py -3.12 scripts/package_firefox.py --exe firefox/native/target/release/firefox-
 
 扩展构建仅依赖 Python 标准库。打包脚本会将源码包解压到一个全新目录，重建扩展并比较 SHA-256。完整 Windows 包中包含与扩展配套的主机、配置脚本和许可。按 [Windows 指南](firefox/WINDOWS.md) 使用生成的 `dist/Firefox-Control-0.12.0-Windows-x64.zip`。
 
+### 构建自分发安装器
+
+需要 Microsoft Roslyn C# 编译器、.NET Framework 4.8、OpenSSL 3、来自 Mozilla 的非公开签名 XPI 和 [Firefox 正式扩展签名根证书](https://github.com/mozilla-firefox/firefox/blob/3ad0ffca60b8f1fcfa4c0975e2ad85772d3b69af/security/manager/ssl/addons-public.pem)。仅将证书文件交给构建脚本，不需要导入系统证书库。脚本会核对根证书指纹、签名证书、扩展 ID、版本、签名清单和本次构建中所有扩展文件。请使用空输出目录。
+
+```powershell
+py -3.12 scripts/build_firefox_installer.py --exe firefox/native/target/release/firefox-codex.exe --xpi Firefox-Control-0.12.0.xpi --root-pem addons-public.pem --out dist/release
+```
+
 ## 自动化测试
 
 ```powershell
 node --test firefox/tests/access.test.cjs firefox/tests/context.test.cjs firefox/tests/attention.test.cjs
 py -3.12 -m unittest discover -s tests -p test_build_extension.py
 py -3.12 firefox/tests/test_installer.py
+py -3.12 firefox/tests/test_setup_exe.py
 ```
 
 浏览器集成测试需要 Firefox、PowerShell、Python 的测试依赖（含 psutil）及已编译的主机。下列命令仅用于尚未注册 0.12.0 主机的开发环境。它会先检查现有注册，仅在测试期间注册测试主机，退出时清理自己的注册并复核前一版主机。请在独立的测试配置中运行。

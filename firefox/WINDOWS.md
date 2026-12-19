@@ -2,7 +2,11 @@
 
 适用于 Windows x64、Firefox 桌面版 142 及以上和支持本机 MCP 的 Codex 客户端。需要 Windows 本机程序和相同版本的扩展。普通使用无需安装 Python、Rust 或 Node.js。
 
-## 安装和升级
+## 选择安装方式
+
+日常安装和更新请使用[签名版安装指南](INSTALL.md)。本页以下步骤适用于从源码构建的临时测试包，重启 Firefox 后该临时副本会失效。
+
+## 开发版安装和升级
 
 1. 完整解压 `Firefox-Control-0.12.0-Windows-x64.zip`。对照随附的 SHA-256 清单核对下载的文件。此测试版的 Windows 程序和扩展均未签名，确认来源可信后再继续。
 2. 在已允许运行本地脚本的 PowerShell 中打开解压目录，运行 `.\setup.ps1 -CheckOnly`。这个命令只核对文件校验值、扩展 ID 和版本，无需管理员权限。测试使用 PowerShell 7。保留系统执行策略，若策略禁止执行脚本，请先核对本机环境。

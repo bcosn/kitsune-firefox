@@ -126,6 +126,8 @@ In a test page, select a harmless line and use the context menu to open the side
 {"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"browser_context","arguments":{"action":"reply","code":"012345ABCDEF","text":"Local test reply"}}}
 ```
 
-## Review and distribution status
+## Distribution and Windows setup
 
-Unsigned local candidate. No Mozilla submission has been made. The developer must sign in to the Mozilla Developer Hub, choose listed or unlisted distribution and complete Mozilla's review. Before a public listing, provide a stable download and instructions for the matching Windows host, publish the privacy notice and label screenshots as previews. The earlier GitHub 0.9.2 release uses a different transport. Do not use its installer to test 0.12.x.
+This project uses the unlisted channel for self-distribution through GitHub Releases. The submission ZIP contains only the Firefox extension. The source archive additionally includes the Windows host and standalone installer sources. The unlisted XPI from Mozilla is a required input to the Windows release installer. Neither the installer nor a signed XPI is required to build or test the submitted add-on. The earlier 0.9.2 GitHub release uses a different transport and will not work with this add-on.
+
+The optional Windows installer runs under the current user. It writes the same native host, a manifest, the signed XPI and license notices to the versioned installation directory. It registers the native host under the current user. Users can opt out of configuring the local Codex client. With that option enabled, setup updates only a recognized Firefox MCP entry or creates a new entry. It does not edit Firefox profiles or install extensions silently. Firefox displays its normal permission prompt. Updates are manual and require a compatible companion on the same machine.
