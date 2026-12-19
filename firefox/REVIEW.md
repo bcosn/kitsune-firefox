@@ -1,6 +1,6 @@
 # Bcosn Tab Control for Firefox
 
-Version 0.12.0 · Windows x64 host 0.12.0 · Firefox desktop 142 or newer
+Version 0.12.0 · UI revision R2 · Windows x64 host 0.12.0 · Firefox desktop 142 or newer
 
 ## Overview
 
@@ -39,6 +39,7 @@ Approved origins, tool preferences, theme and domain rules are stored locally. R
 - Native messaging connects only to `io.github.bcosn.firefox_control_v3`. The host allows `kitsune-firefox@bcosn.github.io`.
 - Web page access, tabs and content scripts enable snapshots, element interaction, and captures on user-selected sites. Request interception enforces navigation restrictions. The released control layer refuses non-HTTP(S) page targets.
 - Storage and sessions maintain settings and tab state. Alarms and tab groups support lifecycle management and agent tab organization.
+- The notifications permission sends local Firefox system notifications for pending requests in background windows. These contain the extension name, a count and fixed instructions. No hostnames, titles, queries, page text, tool arguments or request identifiers are included. Firefox and the OS control delivery and may keep notification history. The extension uses no push subscription or remote service. A banner click can activate only the original normal window for an outstanding request. All decisions still require the extension UI. Dismissing the banner leaves the deadline unchanged. Settings can disable desktop notifications separately or limit reminders to a toolbar badge.
 - The menus permission enables the explicit context menu action. The sidebar is bundled with the extension. The toolbar popup has a compact status view, a gear menu and a dedicated settings tab. When Firefox is focused, pending requests can open the popup automatically. The toolbar badge remains available if the popup is blocked. A new tab opens in the background unless foreground is explicitly requested. One `window_id` applies to all tabs of a batch. An unavailable target causes an error without redirecting work to another window. A batch includes two to six items. Each item passes the same checks as its single-page counterpart. An allow-once decision only applies to one operation. Existing tabs are read-only without a separate handoff. Pinned and handed-off tabs are protected from client close operations.
 - The release package excludes upstream development-only code. The companion executable and installer stay outside the extension ZIP. The extension cannot install the native application.
 - Each command comes from an explicit MCP tool with typed argument validation. The client cannot supply raw native actions, arbitrary scripts, or an override of the read-only flag.
@@ -99,6 +100,7 @@ Send the following lines to the running executable one at a time. Stop the progr
 
 ## Additional checks
 
+- Click the gear and open Website and tool permissions. Under Browser control, use Send a test notification. Check that a local notification is requested without a site request. With Firefox in the background, send a fresh one-time question using `browser_ask_user`. Check for the taskbar reminder and, where allowed by Windows, a count-only notification. Firefox should keep its position until you return to the window or click the notification. Confirm that the toolbar still requires a decision. Decline the request. Check that a cancelled or expired request cannot reopen the popup. Try disabling Windows notifications and then all automatic reminders.
 - Click the gear and open Website and tool permissions. Add example.org to Blocked. A new navigation should be rejected even if previously allowed. Remove the block. The next request should ask again.
 - Use only an isolated test profile for history. Visit a public test site. Send the following request in the same MCP client. The popup must offer a decline and a review button. Decline and verify no results. Repeat only to test the positive path with a new request ID. Review the query in Settings, approve once, and confirm any Firefox browser prompt. A new search must ask again.
 - Release an owned test tab with the second command, replacing 123 with its ID. The tab should remain open. Attempting to type into it should require a handoff.

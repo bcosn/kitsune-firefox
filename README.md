@@ -19,6 +19,8 @@
 
 ## 掌握权限
 
+**0.12.0 · R2** 加入了 Windows 通知。Firefox 在后台时，任务栏和右下角通知会提醒你有多少项请求等待确认。切回原窗口或点击横幅后，在扩展内决定是否允许。点齿轮 →「网站与工具权限」→「浏览器控制」，可以发送测试通知或关闭提醒。详见[升级和通知设置](firefox/WINDOWS.md#windows-右下角提醒)。
+
 首次请求某网站时，可拒绝、允许一次、允许本次会话或始终允许该网站。齿轮内可以修改权限、管理禁止域名、暂停控制和收回标签页。历史查询必须逐次确认。原有标签页默认只读，改变它之前还需同意接管。
 
 ![网站访问请求、齿轮面板、单次发送确认](firefox/controls.png)
@@ -41,7 +43,7 @@ py -3.12 scripts/package_firefox.py --exe firefox/native/target/release/firefox-
 ## 自动化测试
 
 ```powershell
-node --test firefox/tests/access.test.cjs firefox/tests/context.test.cjs
+node --test firefox/tests/access.test.cjs firefox/tests/context.test.cjs firefox/tests/attention.test.cjs
 py -3.12 -m unittest discover -s tests -p test_build_extension.py
 py -3.12 firefox/tests/test_installer.py
 ```

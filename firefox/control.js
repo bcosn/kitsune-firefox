@@ -1,20 +1,18 @@
 // This overlay runs in the extension background. Only the packaged popup and
 // settings page can decide a request. Every tab operation keeps its original ID.
 const codexControl = (() => {
-  let badge = 0;
-  globalThis.showControlRequest = async count => {
-    const open = count > badge;
-    badge = count;
-    globalThis.controlIndicators?.refresh(count);
-    if (!open || !browser.browserAction.openPopup) return;
-    try {
-      const [prefs,win] = await Promise.all([browser.storage.local.get('showRequests'),
-        browser.windows.getLastFocused()]);
-      if (badge && prefs.showRequests!==false && win.focused && win.type==='normal' &&
-          !browser.extension.getViews({type:'popup'}).length) await browser.browserAction.openPopup();
-    } catch {} // Browser policy can limit popups. The toolbar badge is always available.
-  };
   const pending = globalThis.siteRequests = new Map();
+  globalThis.showControlRequest = count => {
+    globalThis.controlIndicators?.refresh(count);
+    if (!globalThis.requestAttention) return;
+    const requests=count?[
+      ...pending.values(),...[...handoffRequests.values()].filter(popupAsks),
+      ...[...toolApprovalRequests.values()].filter(toolPopupAsks)
+    ]:[];
+    // Pass only routing metadata to the desktop reminder.
+    globalThis.requestAttention.update(requests.map(({id,tabId,windowId,expires})=>
+      ({id,tabId,windowId,expires})));
+  };
   const sessions = new Map();
   const {origin, denied, parseEntry} = accessRules;
   const popupURL = browser.runtime.getURL('popup/popup.html');
@@ -257,6 +255,7 @@ const codexControl = (() => {
     if (!valid(s)) return cancelled();
     if ((await approvalTools()).includes(tool) && !s.tools.has(tool)) {
       const answer=await toolApproval({tool,clientId:s.id,clientName:'Codex',timeoutMs:35000,
+        windowId:t?.windowId??command.windowId,tabId:id,
         summary:[site,id ? '#'+id : ''].filter(Boolean).join(' · ')});
       if (!answer?.ok) return answer || cancelled();
       if (!valid(s)) return cancelled();

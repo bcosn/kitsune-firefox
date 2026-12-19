@@ -82,5 +82,6 @@ const ui = (() => {
     browser_ask_user:t('Confirm a decision','确认操作')
   };
   const version=browser.runtime.getManifest().version;
-  return {zh,t,$,rpc,el,button,notify,failure,localize,labels,tools,version};
+  const displayVersion=version+' · R2';
+  return {zh,t,$,rpc,el,button,notify,failure,localize,labels,tools,version,displayVersion};
 })();

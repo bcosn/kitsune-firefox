@@ -1,7 +1,7 @@
 (() => {
   const {$,t,localize,labels,rpc,el,button,failure,notify,version,tools}=ui;
   localize(labels);
-  $('version').textContent=t('Version v','版本 v')+version;
+  $('version').textContent=t('Version v','版本 v')+ui.displayVersion;
   $('status').textContent=t('Connecting…','连接中…');
   const actionNames={
     newTab:t('Open a new tab','在新标签页中打开'),navigate:t('Navigate this tab','在当前标签页打开'),

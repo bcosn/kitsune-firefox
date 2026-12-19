@@ -73,6 +73,33 @@ function fixture() {
     opened:()=>opened,rules:vm.runInContext('accessRules',context)};
 }
 
+test('Reminders receive only pending browser approvals and window routing data',async()=>{
+  const f=fixture(),updates=[];
+  const visible=r=>r.phase==='browser'||r.phase==='both';
+  Object.assign(f.context,{
+    requestAttention:{update:rows=>updates.push(structuredClone(rows))},
+    handoffBadge:()=>f.context.showControlRequest(f.context.siteRequests.size),
+    handoffRequests:new Map(),popupAsks:visible,toolPopupAsks:visible
+  });
+  const request=f.command();
+  const id=await f.request();
+  assert.deepEqual(updates.at(-1).map(r=>r.id),[id]);
+  assert.equal(updates.at(-1)[0].windowId,1);
+  f.context.handoffRequests.set('help',{id:'help',phase:'browser',tabId:6,title:'sensitive'});
+  f.context.toolApprovalRequests.set('tool',{id:'tool',phase:'both',windowId:2,summary:'sensitive'});
+  f.context.toolApprovalRequests.set('other',{id:'other',phase:'client',summary:'sensitive'});
+  f.context.showControlRequest(3);
+  const rows=updates.at(-1);
+  assert.deepEqual(rows.map(r=>r.id),[id,'help','tool']);
+  assert.equal(rows[1].tabId,6);
+  assert.equal(rows[2].windowId,2);
+  for(const row of rows) assert.deepEqual(Object.keys(row).sort(),['expires','id','tabId','windowId']);
+  f.context.handoffRequests.clear();f.context.toolApprovalRequests.clear();
+  await f.decide(id,'deny');await request;
+  assert.deepEqual(updates.at(-1),[]);
+  assert.equal(f.opened(),0);
+});
+
 test('Host normalization rejects paths, credentials and deceptive URLs',()=>{
   const {rules}=fixture();
   assert.equal(rules.parseEntry('EXAMPLE.org',false),'https://example.org');
