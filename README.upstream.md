@@ -1,0 +1,125 @@
+# Kitsune
+
+<!-- mcp-name: io.github.junyeong-nero/kitsune -->
+
+![Kitsune: an orange fox in a browser window, connecting your browser and your AI agent](https://raw.githubusercontent.com/junyeong-nero/kitsune/main/assets/kitsune-hero.png)
+
+[![kitsune-browser-mcp on PyPI](https://img.shields.io/pypi/v/kitsune-browser-mcp?label=kitsune-browser-mcp)](https://pypi.org/project/kitsune-browser-mcp/)
+[![kitsune-browser on PyPI](https://img.shields.io/pypi/v/kitsune-browser?label=kitsune-browser)](https://pypi.org/project/kitsune-browser/)
+[![Python](https://img.shields.io/pypi/pyversions/kitsune-browser-mcp)](https://pypi.org/project/kitsune-browser-mcp/)
+[![Release](https://img.shields.io/github/v/release/junyeong-nero/kitsune)](https://github.com/junyeong-nero/kitsune/releases/latest)
+[![License: MIT](https://img.shields.io/github/license/junyeong-nero/kitsune)](https://github.com/junyeong-nero/kitsune/blob/main/LICENSE)
+[![Website](https://img.shields.io/badge/website-junyeong--nero.github.io%2Fkitsune-0c282a)](https://junyeong-nero.github.io/kitsune/)
+[![Docs](https://img.shields.io/badge/docs-junyeong--nero.github.io%2Fkitsune%2Fdocs-orange)](https://junyeong-nero.github.io/kitsune/docs/)
+
+**Delegate browser tasks. Keep your browser yours.**
+
+Kitsune is an MCP server and browser extension that connects Claude Code, Codex, Pi, and other
+MCP clients to the Firefox-based browser you already use. Built for everyday personal tasks—researching
+products, comparing pages, and drafting forms—your agent works in its own background tabs while you
+keep working in yours.
+
+![An animated illustration in three scenes. The agent opens a shop in a background tab while your notes tab stays in front. The shop asks for a sign-in: you type your ID and password into your own terminal with kitsune login, and the agent never sees them. Then the agent asks for your notes tab, and you approve the handoff in Kitsune's toolbar popup](https://raw.githubusercontent.com/junyeong-nero/kitsune/main/assets/demo-overview.svg)
+
+<sub>Background tabs, a password the agent never sees, and an explicit tab handoff. <a href="https://github.com/user-attachments/assets/532e8a65-2801-4a4c-89b4-2ec8cec7322b">Watch the 45-second screen recording →</a></sub>
+
+## Why Kitsune?
+
+I built Kitsune after getting tired of Playwright stealing focus from my active tab—and of keeping a
+separate Chrome window open for my agent when I already use a Firefox-based browser.
+
+- **Stay in your flow.** Agent tabs open in the background, collapsed into their own Firefox tab group. Selecting a tab for the agent never switches the tab you are viewing.
+- **Your tabs stay read-only.** By default, agents can read your tabs but cannot type, navigate, scroll, or close them. To modify one of your tabs, the agent must request a handoff—and you can take it back anytime.
+- **Keep your Firefox-based browser.** Reuse your existing sessions in Firefox, Zen, or LibreWolf without launching Chrome or installing WebDriver.
+- **A small tool surface.** Three tools: local Python scripting for browser actions, tabs, and screenshots, plus dedicated controls for handoff, user help, and recovery.
+
+> Kitsune reduces interruptions rather than eliminating them completely: site-opened popups and
+> OS-level trusted input can still move focus. See
+> [shared-browser limits](https://junyeong-nero.github.io/kitsune/docs/api-reference/#shared-browser).
+
+## Get started
+
+**1. Install the browser extension**
+
+[Install the signed `.xpi`](https://junyeong-nero.github.io/kitsune/docs/installation/#1-install-the-browser-extension)
+in Firefox or another [supported Firefox-based browser](https://junyeong-nero.github.io/kitsune/docs/browsers/).
+
+**2. Register the MCP server**
+
+<pre><code><a href="https://docs.astral.sh/uv/getting-started/installation/" title="Install uv (includes uvx)">uvx</a> kitsune-browser-mcp@latest setup</code></pre>
+
+Setup auto-detects installed clients and installs the `kitsune-browser` agent skill where supported.
+Use **Space** to toggle clients, **Enter** to save, then restart those clients (or run `/reload` in Pi).
+
+**3. Try a prompt**
+
+With your browser open, ask your agent:
+
+> Research these three products in background tabs and compare them with links. Leave my current tab alone.
+
+> Fill in a draft of this form. Don't submit it.
+
+### Trust and safety
+
+- **Local Python is not a sandbox.** `browser_run_python` runs locally with your user permissions. Set `KITSUNE_SCRIPTING=0` to disable it.
+- **Approvals do not stop prompt injection.** Use a dedicated browser profile for sensitive accounts, restrict agent navigation with `KITSUNE_ALLOWED_DOMAINS`, and read the [security guide](https://junyeong-nero.github.io/kitsune/docs/security/).
+
+## Benchmark
+
+Across 18 [WebArena-Pro](https://arxiv.org/abs/2611.17955) tasks on 16 sites (Pi + `claude-opus-5-5`, 2026-12-16),
+**Kitsune tied for first on pass rate (10/18, 0 timeouts) with the lowest input per attempt, 4.3×–15.4× less than single-action MCP servers**
+(23% of Chrome DevTools MCP's and Playwright MCP's input per attempt, 6.5% of `mozilla/firefox-mcp`'s, 95% of Aside's, and 68% of EgoLite's).
+The same matrix on `google/antigravity-gemini-4-neon` (2026-12-14–15) showed the same split.
+
+[![WebArena-Pro, 18 tasks on 16 sites, Pi + claude-opus-5-5, 2026-12-16. MCP servers: Kitsune 10/18, 222k input tokens and 14.8 tool calls per attempt; Chrome DevTools MCP 10/18, 975k, 42.7; Playwright MCP 10/18, 952k, 37.1; mozilla/firefox-mcp 9/18, 3,417k, 114.6. Agentic browsers: Aside 8/17, 234k, 12.8; EgoLite 9/18, 325k, 14.2.](https://raw.githubusercontent.com/junyeong-nero/kitsune/main/assets/benchmark-webarena-pro-pi-opus.svg)](https://junyeong-nero.github.io/kitsune/docs/benchmark/)
+
+| Tool | Passed (Opus / Neon) | Timeouts | Input / attempt | Calls / attempt |
+| --- | ---: | ---: | ---: | ---: |
+| **Kitsune** (`0.9.1`) | **10/18** / **10/18** | **0** | **222k** | 14.8 |
+| Aside (`2.26.1213`) | 8/17 / 8/17 | **0** | 234k | **12.8** |
+| EgoLite (`0.6.4.33`) | 9/18 / **10/18** | 1 | 325k | 14.2 |
+| Chrome DevTools MCP (`1.16.0`) | **10/18** / 9/18 | **0** | 975k | 42.7 |
+| Playwright MCP (`0.0.87`) | **10/18** / 9/18 | 1 | 952k | 37.1 |
+| `mozilla/firefox-mcp` (`0.11.2`) | 9/18 / 7/18 | 1 | 3,417k | 114.6 |
+
+- **Code execution vs. single-action MCP:** Code-first tools averaged 12.8–14.8 calls and 222k–325k input per attempt; single-action MCP servers averaged 37.1–114.6 calls and 952k–3,417k input. On Neon the ranges were 13.9–17.4 calls and 215k–547k, against 33.6–62.1 calls and 1,428k–1,501k.
+- **Pass rates converged on Opus:** 16 of 18 tasks passed or failed on every tool (13 on Neon). Kitsune passed the same 10 tasks on both models, with 0 timeouts. The Penpot canvas task (`wap-204`) passed on five tools on Opus; on Neon only Kitsune and Playwright MCP passed it.
+
+<details>
+<summary>Methodology and limitations</summary>
+
+- **Setup:**
+  - `pi 1.10.0` with `claude-pro-max-native/claude-opus-5-5` (thinking `medium`) on 2026-12-15–16, 108 attempts in one run.
+  - The tool pins are those of the Neon run (`google/antigravity-gemini-4-neon`, 2026-12-14–15), with Kitsune `0.9.1` (`851b0d4`).
+  - MCP `exposure: "direct"`, one attempt per task, 600 s timeout, on a local Apple Silicon Colima site host.
+  - `wap-057` (firefly) and `wap-171` (nextcloud) were excluded on both models for arm64 Rosetta PHP segfaults.
+- **Environments:** MCP servers ran isolated headless browsers (fresh profile per attempt); Aside and EgoLite ran in their own Chromium apps on an existing profile (each call is a CLI command running a JS snippet). Aside ran 17 tasks because a shared `localhost` cookie blocked sign-in on `wap-227`.
+- **Accounting:**
+  - Input tokens include cache reads and are provider usage counters, not billed cost.
+  - Timed-out cells (EgoLite, Playwright and mozilla, one each) include Pi `partial_stream` tokens up to the 600 s cutoff as a lower bound.
+  - Excluding them: mozilla 2,942k, Playwright 955k, EgoLite 314k per attempt.
+- **Grading:** Backend state and exact-answer checks without an LLM judge, so scores are not directly comparable to the WebArena-Pro paper.
+- **More data:** See the <a href="https://github.com/junyeong-nero/kitsune-benchmark/blob/main/docs/results/2026-12-16-webarena-pro-six-arm-pi-opus.md">Opus report</a>, the <a href="https://github.com/junyeong-nero/kitsune-benchmark/blob/main/docs/results/2026-12-15-webarena-pro-six-arm-pi-neon.md">Neon report</a> and the <a href="https://junyeong-nero.github.io/kitsune/docs/benchmark/">benchmark page</a> for the earlier Claude Code 20-task run (2026-12-04) and history.
+
+</details>
+
+[Read full results, methodology, and limitations →](https://junyeong-nero.github.io/kitsune/docs/benchmark/)
+
+## Documentation
+
+Explore the interactive demo at **[junyeong-nero.github.io/kitsune](https://junyeong-nero.github.io/kitsune/)**
+or browse the full docs at **[junyeong-nero.github.io/kitsune/docs](https://junyeong-nero.github.io/kitsune/docs/)**:
+
+| Guide | What it covers |
+| --- | --- |
+| [Installation](https://junyeong-nero.github.io/kitsune/docs/installation/) | Setup for every MCP client, version pinning, and upgrades |
+| [Your tabs and approvals](https://junyeong-nero.github.io/kitsune/docs/your-tabs/) | Protected tabs, handoffs, Pause, per-tool approvals, and ask-before-act |
+| [Tools](https://junyeong-nero.github.io/kitsune/docs/tools/) | Default code-first tools vs. the legacy Playwright-compatible surface |
+| [Python API](https://junyeong-nero.github.io/kitsune/docs/python-api/) | Automate your browser from Python scripts (`pip install kitsune-browser`) |
+| [Security](https://junyeong-nero.github.io/kitsune/docs/security/) | Threat model, navigation domain restrictions, and best practices |
+
+More:
+[Troubleshooting](https://junyeong-nero.github.io/kitsune/docs/troubleshooting/) ·
+[FAQ](https://junyeong-nero.github.io/kitsune/docs/faq/) ·
+[Benchmarks](https://github.com/junyeong-nero/kitsune-benchmark) ·
+[API reference](https://junyeong-nero.github.io/kitsune/docs/api-reference/)

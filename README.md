@@ -1,125 +1,64 @@
-# Kitsune
+# Kitsune · Firefox control for Codex
 
-<!-- mcp-name: io.github.junyeong-nero/kitsune -->
+在本地 Codex 里发起任务，让 Firefox 使用当前浏览器配置中的登录状态，在后台标签组中处理网页。点击工具栏图标即可查看连接状态、处理授权。齿轮里可以暂停、收回网站授权或查看受控的标签页。
 
-![Kitsune: an orange fox in a browser window, connecting your browser and your AI agent](https://raw.githubusercontent.com/junyeong-nero/kitsune/main/assets/kitsune-hero.png)
+[下载 Firefox 扩展](https://github.com/bcosn/kitsune-firefox/releases/latest/download/codex-firefox-control-0.9.2.zip) · [版本说明](https://github.com/bcosn/kitsune-firefox/releases/latest) · [上游文档](README.upstream.md) · [MIT 许可证](LICENSE)
 
-[![kitsune-browser-mcp on PyPI](https://img.shields.io/pypi/v/kitsune-browser-mcp?label=kitsune-browser-mcp)](https://pypi.org/project/kitsune-browser-mcp/)
-[![kitsune-browser on PyPI](https://img.shields.io/pypi/v/kitsune-browser?label=kitsune-browser)](https://pypi.org/project/kitsune-browser/)
-[![Python](https://img.shields.io/pypi/pyversions/kitsune-browser-mcp)](https://pypi.org/project/kitsune-browser-mcp/)
-[![Release](https://img.shields.io/github/v/release/junyeong-nero/kitsune)](https://github.com/junyeong-nero/kitsune/releases/latest)
-[![License: MIT](https://img.shields.io/github/license/junyeong-nero/kitsune)](https://github.com/junyeong-nero/kitsune/blob/main/LICENSE)
-[![Website](https://img.shields.io/badge/website-junyeong--nero.github.io%2Fkitsune-0c282a)](https://junyeong-nero.github.io/kitsune/)
-[![Docs](https://img.shields.io/badge/docs-junyeong--nero.github.io%2Fkitsune%2Fdocs-orange)](https://junyeong-nero.github.io/kitsune/docs/)
+![Firefox 工具栏弹窗的浅色和深色预览](firefox/preview.png)
 
-**Delegate browser tasks. Keep your browser yours.**
+> 独立社区分支，与 OpenAI、Mozilla 无隶属关系。界面参考早期 Codex for Chrome 的[浅色](https://doc.jarvisuni.com/openai/_official_assets/images/codex/app/chrome-connected-light.png)与[深色](https://doc.jarvisuni.com/openai/_official_assets/images/codex/app/chrome-connected-dark.png)截图。图中用模拟连接状态展示两套主题。实际状态来自本机 Kitsune 桥接服务。
 
-Kitsune is an MCP server and browser extension that connects Claude Code, Codex, Pi, and other
-MCP clients to the Firefox-based browser you already use. Built for everyday personal tasks—researching
-products, comparing pages, and drafting forms—your agent works in its own background tabs while you
-keep working in yours.
+## 使用
 
-![An animated illustration in three scenes. The agent opens a shop in a background tab while your notes tab stays in front. The shop asks for a sign-in: you type your ID and password into your own terminal with kitsune login, and the agent never sees them. Then the agent asks for your notes tab, and you approve the handoff in Kitsune's toolbar popup](https://raw.githubusercontent.com/junyeong-nero/kitsune/main/assets/demo-overview.svg)
+在能访问这台电脑的 Codex 会话中直接说：
 
-<sub>Background tabs, a password the agent never sees, and an explicit tab handoff. <a href="https://github.com/user-attachments/assets/532e8a65-2801-4a4c-89b4-2ec8cec7322b">Watch the 45-second screen recording →</a></sub>
+> 使用 firefox MCP，在后台打开 example.org 并总结标题，保持我当前的标签页不变。
 
-## Why Kitsune?
+- **连接**　弹窗中的绿色状态表示浏览器已连接本机桥接服务。空闲时服务可能尚未启动。在 Codex 中发起一次 Firefox 工具调用即可按需启动。连接状态不代表模型正在操作页面。
+- **站点授权**　工具栏出现数字时，点击扩展查看请求。可拒绝、允许一次或记住该站点。长期授权按协议、主机和端口精确匹配，点击齿轮可以移除。请求等待约 7.5 秒，超过后工具可能先返回。此时仍可在 90 秒内处理，随后在 Codex 重试。
+- **标签页**　Codex 可读取已打开网站，用户原有标签默认禁止写入。需要更改时可在弹窗批准或拒绝交接，随后可以收回。新开标签使用独立的 Codex 标签组。标签分组取决于 Firefox 支持情况。
+- **暂停**　打开齿轮，开启「暂停浏览器控制」。新操作被拒绝，已在执行的操作可能完成。这里也能查看工具调用、切换至受控页面、设置闲置清理时间。网站与工具权限可以单独管理。
+- **范围**　使用本机 MCP。没有侧边聊天、模型服务商、API 密钥或额外的原生消息助手。无需另开 Chromium。桌面客户端的原生浏览器选择菜单由 OpenAI 管理，本分支不会添加原生 `@Firefox` 入口。
 
-I built Kitsune after getting tired of Playwright stealing focus from my active tab—and of keeping a
-separate Chrome window open for my agent when I already use a Firefox-based browser.
+## 安装
 
-- **Stay in your flow.** Agent tabs open in the background, collapsed into their own Firefox tab group. Selecting a tab for the agent never switches the tab you are viewing.
-- **Your tabs stay read-only.** By default, agents can read your tabs but cannot type, navigate, scroll, or close them. To modify one of your tabs, the agent must request a handoff—and you can take it back anytime.
-- **Keep your Firefox-based browser.** Reuse your existing sessions in Firefox, Zen, or LibreWolf without launching Chrome or installing WebDriver.
-- **A small tool surface.** Three tools: local Python scripting for browser actions, tabs, and screenshots, plus dedicated controls for handoff, user help, and recovery.
+适用于 Windows、Firefox 142+、Python 3.12 和支持本地 MCP 的 Codex 客户端。主浏览器需保持运行，后台标签与无头浏览器的行为不同。
 
-> Kitsune reduces interruptions rather than eliminating them completely: site-opened popups and
-> OS-level trusted input can still move focus. See
-> [shared-browser limits](https://junyeong-nero.github.io/kitsune/docs/api-reference/#shared-browser).
+1. 从 [Releases](https://github.com/bcosn/kitsune-firefox/releases/latest) 下载扩展 ZIP 和源码。解压源码，在源码根目录打开 PowerShell。已配置此版本的电脑直接从第 3 步开始。
+2. 在要长期保留的位置安装固定版本的本地服务。安装脚本仅向当前用户的 Codex 配置追加 `mcp_servers.firefox`，遇到已有的不同配置会停止。无需管理员权限。
 
-## Get started
+```powershell
+py -3.12 -m venv .venv
+.\.venv\Scripts\python.exe -m pip install --index-url https://pypi.org/simple --only-binary=:all: kitsune-browser-mcp==0.9.2
+.\.venv\Scripts\python.exe .\firefox\install_windows.py
+```
 
-**1. Install the browser extension**
+3. 在 Firefox 地址栏打开 `about:debugging#/runtime/this-firefox`，点击「临时载入附加组件」，选 **codex-firefox-control-0.9.2.zip**。如果选择器过滤了 ZIP，可解压后选其中的 `manifest.json`。不要使用 GitHub 自动生成的源码包作为扩展，也不要同时启用原版 Kitsune。
+4. 在扩展菜单中将 Kitsune 固定到工具栏。重启本地 Codex 客户端并开启新会话，使用 `/mcp` 或 `codex mcp get firefox` 查看配置，再发起浏览器任务。
 
-[Install the signed `.xpi`](https://junyeong-nero.github.io/kitsune/docs/installation/#1-install-the-browser-extension)
-in Firefox or another [supported Firefox-based browser](https://junyeong-nero.github.io/kitsune/docs/browsers/).
+**预览版未取得 Mozilla 签名。** 每次 Firefox 重启后都需重新临时加载。要持久安装，需用此分支的扩展 ID 完成 [Mozilla 签名](https://extensionworkshop.com/documentation/publish/signing-and-distribution-overview/)。上游签名不能沿用。请保留浏览器的签名检查。
 
-**2. Register the MCP server**
+移除时，在 Firefox 中移除扩展，然后执行 `codex mcp remove firefox` 并重启客户端。请先确认该名称仍指向本次安装的服务。
 
-<pre><code><a href="https://docs.astral.sh/uv/getting-started/installation/" title="Install uv (includes uvx)">uvx</a> kitsune-browser-mcp@latest setup</code></pre>
+## 权限与限制
 
-Setup auto-detects installed clients and installs the `kitsune-browser` agent skill where supported.
-Use **Space** to toggle clients, **Enter** to save, then restart those clients (or run `/reload` in Pi).
+- 扩展需要访问网页、标签、浏览器会话以及网络请求，才能操作页面、分组并限制导航。构建时已去除上游的直接 Cookie、剪贴板、清除浏览数据、下载、历史和书签等权限。登录状态通过原有网页会话复用，无需导出 Cookie。不同容器或隐私窗口的登录可能不共享。
+- 只向本地 Codex 启用 16 个浏览器工具。禁用 Python 脚本和任意页面代码工具，开启 Kitsune 的敏感动作确认。配置不是安全沙盒。页面中可能有恶意指令，避免在含有敏感数据的配置中运行。
+- 站点确认覆盖直接打开网址、读页和常见页面交互。列出标签时仍可能返回网址和标题。跳转、嵌入内容和操作附带的自动快照不能视为逐域隔离。页面信息可能通过 Codex 发给模型，受客户端自己的数据政策约束。详见[上游安全说明](https://junyeong-nero.github.io/kitsune/docs/security/)。
+- 网页需要真实用户输入、登录验证或系统弹窗时，请自己接手操作。此扩展的连接、网页授权与[官方浏览器扩展](https://learn.chatgpt.com/docs/chrome-extension)各自独立。
 
-**3. Try a prompt**
+## 构建和验证
 
-With your browser open, ask your agent:
+在完整源码根目录用上述 Python 环境运行：
 
-> Research these three products in background tabs and compare them with links. Leave my current tab alone.
+```powershell
+.\.venv\Scripts\python.exe scripts/build_firefox.py
+.\.venv\Scripts\python.exe firefox/tests/test_install.py
+.\.venv\Scripts\python.exe -m unittest discover -s tests -p test_build_extension.py
+$env:KITSUNE_E2E_BROWSER = "$env:ProgramFiles\Mozilla Firefox\firefox.exe"
+.\.venv\Scripts\python.exe firefox/tests/firefox_smoke.py
+```
 
-> Fill in a draft of this form. Don't submit it.
+产物为 `dist/codex-firefox-control-0.9.2.zip`。构建脚本使用上游去除开发代码的打包模式，替换更新指向和扩展 ID，并加入本分支弹窗和授权逻辑。测试使用独立临时 Firefox、随机本机端口和模拟网页，不使用个人账号。
 
-### Trust and safety
-
-- **Local Python is not a sandbox.** `browser_run_python` runs locally with your user permissions. Set `KITSUNE_SCRIPTING=0` to disable it.
-- **Approvals do not stop prompt injection.** Use a dedicated browser profile for sensitive accounts, restrict agent navigation with `KITSUNE_ALLOWED_DOMAINS`, and read the [security guide](https://junyeong-nero.github.io/kitsune/docs/security/).
-
-## Benchmark
-
-Across 18 [WebArena-Pro](https://arxiv.org/abs/2611.17955) tasks on 16 sites (Pi + `claude-opus-5-5`, 2026-12-16),
-**Kitsune tied for first on pass rate (10/18, 0 timeouts) with the lowest input per attempt, 4.3×–15.4× less than single-action MCP servers**
-(23% of Chrome DevTools MCP's and Playwright MCP's input per attempt, 6.5% of `mozilla/firefox-mcp`'s, 95% of Aside's, and 68% of EgoLite's).
-The same matrix on `google/antigravity-gemini-4-neon` (2026-12-14–15) showed the same split.
-
-[![WebArena-Pro, 18 tasks on 16 sites, Pi + claude-opus-5-5, 2026-12-16. MCP servers: Kitsune 10/18, 222k input tokens and 14.8 tool calls per attempt; Chrome DevTools MCP 10/18, 975k, 42.7; Playwright MCP 10/18, 952k, 37.1; mozilla/firefox-mcp 9/18, 3,417k, 114.6. Agentic browsers: Aside 8/17, 234k, 12.8; EgoLite 9/18, 325k, 14.2.](https://raw.githubusercontent.com/junyeong-nero/kitsune/main/assets/benchmark-webarena-pro-pi-opus.svg)](https://junyeong-nero.github.io/kitsune/docs/benchmark/)
-
-| Tool | Passed (Opus / Neon) | Timeouts | Input / attempt | Calls / attempt |
-| --- | ---: | ---: | ---: | ---: |
-| **Kitsune** (`0.9.1`) | **10/18** / **10/18** | **0** | **222k** | 14.8 |
-| Aside (`2.26.1213`) | 8/17 / 8/17 | **0** | 234k | **12.8** |
-| EgoLite (`0.6.4.33`) | 9/18 / **10/18** | 1 | 325k | 14.2 |
-| Chrome DevTools MCP (`1.16.0`) | **10/18** / 9/18 | **0** | 975k | 42.7 |
-| Playwright MCP (`0.0.87`) | **10/18** / 9/18 | 1 | 952k | 37.1 |
-| `mozilla/firefox-mcp` (`0.11.2`) | 9/18 / 7/18 | 1 | 3,417k | 114.6 |
-
-- **Code execution vs. single-action MCP:** Code-first tools averaged 12.8–14.8 calls and 222k–325k input per attempt; single-action MCP servers averaged 37.1–114.6 calls and 952k–3,417k input. On Neon the ranges were 13.9–17.4 calls and 215k–547k, against 33.6–62.1 calls and 1,428k–1,501k.
-- **Pass rates converged on Opus:** 16 of 18 tasks passed or failed on every tool (13 on Neon). Kitsune passed the same 10 tasks on both models, with 0 timeouts. The Penpot canvas task (`wap-204`) passed on five tools on Opus; on Neon only Kitsune and Playwright MCP passed it.
-
-<details>
-<summary>Methodology and limitations</summary>
-
-- **Setup:**
-  - `pi 1.10.0` with `claude-pro-max-native/claude-opus-5-5` (thinking `medium`) on 2026-12-15–16, 108 attempts in one run.
-  - The tool pins are those of the Neon run (`google/antigravity-gemini-4-neon`, 2026-12-14–15), with Kitsune `0.9.1` (`851b0d4`).
-  - MCP `exposure: "direct"`, one attempt per task, 600 s timeout, on a local Apple Silicon Colima site host.
-  - `wap-057` (firefly) and `wap-171` (nextcloud) were excluded on both models for arm64 Rosetta PHP segfaults.
-- **Environments:** MCP servers ran isolated headless browsers (fresh profile per attempt); Aside and EgoLite ran in their own Chromium apps on an existing profile (each call is a CLI command running a JS snippet). Aside ran 17 tasks because a shared `localhost` cookie blocked sign-in on `wap-227`.
-- **Accounting:**
-  - Input tokens include cache reads and are provider usage counters, not billed cost.
-  - Timed-out cells (EgoLite, Playwright and mozilla, one each) include Pi `partial_stream` tokens up to the 600 s cutoff as a lower bound.
-  - Excluding them: mozilla 2,942k, Playwright 955k, EgoLite 314k per attempt.
-- **Grading:** Backend state and exact-answer checks without an LLM judge, so scores are not directly comparable to the WebArena-Pro paper.
-- **More data:** See the <a href="https://github.com/junyeong-nero/kitsune-benchmark/blob/main/docs/results/2026-12-16-webarena-pro-six-arm-pi-opus.md">Opus report</a>, the <a href="https://github.com/junyeong-nero/kitsune-benchmark/blob/main/docs/results/2026-12-15-webarena-pro-six-arm-pi-neon.md">Neon report</a> and the <a href="https://junyeong-nero.github.io/kitsune/docs/benchmark/">benchmark page</a> for the earlier Claude Code 20-task run (2026-12-04) and history.
-
-</details>
-
-[Read full results, methodology, and limitations →](https://junyeong-nero.github.io/kitsune/docs/benchmark/)
-
-## Documentation
-
-Explore the interactive demo at **[junyeong-nero.github.io/kitsune](https://junyeong-nero.github.io/kitsune/)**
-or browse the full docs at **[junyeong-nero.github.io/kitsune/docs](https://junyeong-nero.github.io/kitsune/docs/)**:
-
-| Guide | What it covers |
-| --- | --- |
-| [Installation](https://junyeong-nero.github.io/kitsune/docs/installation/) | Setup for every MCP client, version pinning, and upgrades |
-| [Your tabs and approvals](https://junyeong-nero.github.io/kitsune/docs/your-tabs/) | Protected tabs, handoffs, Pause, per-tool approvals, and ask-before-act |
-| [Tools](https://junyeong-nero.github.io/kitsune/docs/tools/) | Default code-first tools vs. the legacy Playwright-compatible surface |
-| [Python API](https://junyeong-nero.github.io/kitsune/docs/python-api/) | Automate your browser from Python scripts (`pip install kitsune-browser`) |
-| [Security](https://junyeong-nero.github.io/kitsune/docs/security/) | Threat model, navigation domain restrictions, and best practices |
-
-More:
-[Troubleshooting](https://junyeong-nero.github.io/kitsune/docs/troubleshooting/) ·
-[FAQ](https://junyeong-nero.github.io/kitsune/docs/faq/) ·
-[Benchmarks](https://github.com/junyeong-nero/kitsune-benchmark) ·
-[API reference](https://junyeong-nero.github.io/kitsune/docs/api-reference/)
+基于 [junyeong-nero/kitsune](https://github.com/junyeong-nero/kitsune) 开发，保留原项目的 MIT 许可与作者署名。

@@ -1,0 +1,11 @@
+html {color-scheme:light dark}
+body {font:14px/1.6 system-ui,sans-serif; margin:20px auto; padding:0 14px; color:light-dark(#212121,#ededed)}
+h2 {margin:24px 0 8px; font-size:18px; letter-spacing:-.5px}
+button,textarea,fieldset {border-radius:12px; border:1px solid light-dark(#ddd,#555); padding:9px 12px}
+button {border-radius:99px; background:light-dark(#222,#eee); color:light-dark(#fff,#111); cursor:pointer; font-weight:500}
+fieldset {margin:12px 0; min-width:0}
+legend {font-weight:600; font-family:system-ui,sans-serif}
+input {accent-color:light-dark(#212121,#ddd)}
+label {display:flex; gap:5px; align-items:center; overflow-wrap:anywhere; margin:5px 0}
+p {color:light-dark(#555,#bbb)}
+button:disabled {opacity:.5}

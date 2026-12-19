@@ -1,0 +1,24 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+  <meta charset="utf-8">
+  <title>Kitsune · 网站和工具权限</title>
+  <link rel="stylesheet" href="options.css">
+</head>
+<body>
+  <h2>网站访问</h2>
+  <p>每行输入一个禁止访问的域名，包含其子域名。保存后限制助手导航和主要读页操作。你仍可自行浏览。列出标签页时，标题和地址仍可能可见。</p>
+  <textarea id="denied-domains" rows="4" spellcheck="false" aria-label="禁止访问的域名" placeholder="example.org"></textarea>
+  <p><button id="denied-domains-save">保存网站设置</button> <span id="denied-domains-saved" role="status"></span></p>
+  <p id="bridge-domains"></p>
+  <h2>后台标签页</h2>
+  <label><input type="checkbox" id="group-agent-tabs">自动将助手打开的标签页折叠到同一个组</label>
+  <p id="group-agent-tabs-hint" hidden></p>
+  <h2>调用前确认</h2>
+  <p>勾选的工具在执行前会请求授权。此处列出 Kitsune 的工具名称，本地 Codex 只能调用配置中启用的工具。</p>
+  <p><button id="approval-defaults">恢复默认</button> <button id="approval-none">取消全部勾选</button> <span id="approval-saved" role="status"></span></p>
+  <div id="approval-tools"></div>
+  <script src="../background/tool-approvals.js"></script>
+  <script src="options.js"></script>
+</body>
+</html>
