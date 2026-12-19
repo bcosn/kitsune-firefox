@@ -66,11 +66,18 @@ def windows_zip(out, version, addon, exe, work):
     win = work / "Windows"
     win.mkdir()
     native = ROOT / "firefox/native"
-    files = [exe, addon, native / "setup.ps1", native / "install-host.ps1", native / "install-codex.ps1"]
-    for f in files:
-        shutil.copyfile(f, win / f.name)
+    inputs = [exe, addon, native / "setup.ps1", native / "install-host.ps1", native / "install-codex.ps1"]
+    files = []
+    for source in inputs:
+        staged = win / source.name
+        data = source.read_bytes()
+        if source.suffix == ".ps1":
+            data = data.replace(b"\r\n", b"\n")
+        staged.write_bytes(data)
+        files.append(staged)
     shutil.copyfile(ROOT / "LICENSE", win / "LICENSE")
-    shutil.copyfile(ROOT / "firefox/WINDOWS.md", win / "README.zh-CN.md")
+    guide = (ROOT / "firefox/WINDOWS.md").read_bytes().replace(b"\r\n", b"\n")
+    (win / "README.zh-CN.md").write_bytes(guide)
     registry = Path(os.environ.get("CARGO_HOME", str(Path.home() / ".cargo"))) / "registry/src"
     for crate in tomllib.loads((native / "Cargo.lock").read_text(encoding="utf8"))["package"]:
         name = f"{crate['name']}-{crate['version']}"
